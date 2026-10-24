@@ -1,5 +1,4 @@
 from pathlib import Path
-
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import Count
@@ -10,26 +9,27 @@ from trafic.services import traiter_video
 NOM_CAMERA = "Caméra principale"
 NOM_FICHIER = "video.mp4"
 
-
 class Command(BaseCommand):
-    help = "Compte les véhicules sur Data/video.mp4 et affiche le total par sens et par type."
+    help = "Exécute le comptage réel YOLO sur backend/DATA/video.mp4."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--force",
             action="store_true",
-            help="Relance le comptage même si la vidéo a déjà été analysée.",
+            help="Relance le comptage réel même si la vidéo a déjà été analysée.",
         )
 
     def handle(self, *args, **options):
-        chemin = Path(settings.MEDIA_ROOT) / NOM_FICHIER
-        if not chemin.exists():
-            self.stdout.write(self.style.ERROR(f"Fichier introuvable : {chemin}"))
+        chemin = Path(settings.MEDIA_ROOT).resolve() / NOM_FICHIER
+        if not chemin.is_file():
+            self.stdout.write(self.style.ERROR(
+                f"Vidéo source absente : {chemin}\n"
+                "Veuillez ajouter la vidéo originale dans backend/DATA/video.mp4 avant de lancer l'analyse."
+            ))
             return
 
         camera, _ = Camera.objects.get_or_create(
             nom=NOM_CAMERA,
-            proprietaire=None,
             defaults={
                 "description": "Ligne de comptage principale",
                 "ligne_x1": 0.0,
@@ -43,44 +43,33 @@ class Command(BaseCommand):
 
         video = Video.objects.filter(camera=camera, fichier=NOM_FICHIER).first()
         if video is None:
-            # Le nom du fichier est defini avant la creation : le signal
-            # post_save lance un traitement en arriere-plan, il doit trouver
-            # le fichier des le depart (sinon il echoue sur un nom vide).
-            video = Video(camera=camera, fichier=NOM_FICHIER)
+            video = Video(camera=camera, fichier=NOM_FICHIER, statut=Video.Statut.EN_ATTENTE)
             video.save()
 
         if video.statut == Video.Statut.TERMINEE and not options["force"]:
             self.stdout.write(self.style.WARNING(
-                f"{NOM_FICHIER} a déjà été analysée (utilisez --force pour recompter)."
+                f"{NOM_FICHIER} a déjà été analysée avec YOLO (utilisez --force pour recompter)."
             ))
         else:
+            # Réinitialisation des compteurs avant l'analyse
             Passage.objects.filter(video=video).delete()
             video.statut = Video.Statut.EN_ATTENTE
             video.message_erreur = ""
-            video.save(update_fields=["statut", "message_erreur"])
-            self.stdout.write(f"Comptage en cours sur {NOM_FICHIER}…")
+            video.nb_vehicules_detectes = 0
+            video.detections_par_type = {}
+            video.save()
+
+            self.stdout.write(f"Lancement de l'analyse réelle YOLO sur {chemin.name}…")
             traiter_video(video.pk)
             video.refresh_from_db()
 
         if video.statut == Video.Statut.ERREUR:
-            self.stdout.write(self.style.ERROR(f"Échec du comptage : {video.message_erreur}"))
+            self.stdout.write(self.style.ERROR(f"Échec de l'analyse : {video.message_erreur}"))
             return
 
         passages = Passage.objects.filter(video=video)
-        self.stdout.write(self.style.SUCCESS(f"Total : {passages.count()} véhicule(s) compté(s)."))
-
-        self.stdout.write("Par sens :")
-        for row in passages.values("sens").annotate(nombre=Count("id")).order_by("sens"):
-            self.stdout.write(f"  - {row['sens']} : {row['nombre']}")
-
-        self.stdout.write("Par type :")
+        self.stdout.write(self.style.SUCCESS(
+            f"Analyse terminée avec succès : {video.nb_vehicules_detectes} véhicule(s) détecté(s), {passages.count()} passage(s) de ligne."
+        ))
         for row in passages.values("type").annotate(nombre=Count("id")).order_by("type"):
             self.stdout.write(f"  - {row['type']} : {row['nombre']}")
-
-        # Synthese du modele de detection : vehicules distincts vus dans la
-        # video, independamment du franchissement de la ligne de comptage.
-        self.stdout.write(self.style.SUCCESS(
-            f"Véhicules détectés (modèle) : {video.nb_vehicules_detectes}"
-        ))
-        for type_vehicule, nombre in sorted((video.detections_par_type or {}).items()):
-            self.stdout.write(f"  - {type_vehicule} : {nombre}")

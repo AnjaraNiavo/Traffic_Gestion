@@ -1,21 +1,18 @@
 import threading
+from pathlib import Path
+from django.conf import settings
 from django.db import connection
 from django.utils import timezone
 
-from .import parametres_ia as config
+from . import parametres_ia as config
 from .compteur import CompteurVehicules
 from .models import Passage, Video
 
-# Traitements en cours : video_id -> evenement signale quand le comptage est
-# fini. Cela evite qu'une meme video soit comptee deux fois en parallele
-# (le signal post_save lance un thread de fond, la commande de comptage
-# appelle aussi traiter_video) : les passages seraient alors dupliques.
 _TRAITEMENTS_EN_COURS = {}
 _VEROU_TRAITEMENTS = threading.Lock()
 
-
-def traiter_video (video_id):
-    # Lancement du comptage sur une video
+def traiter_video(video_id):
+    """Lance l'analyse réelle d'une vidéo avec YOLO et ByteTrack."""
     with _VEROU_TRAITEMENTS:
         evenement = _TRAITEMENTS_EN_COURS.get(video_id)
         deja_en_cours = evenement is not None
@@ -24,102 +21,134 @@ def traiter_video (video_id):
             _TRAITEMENTS_EN_COURS[video_id] = evenement
 
     if deja_en_cours:
-        # Un comptage est deja en cours pour cette video : on attend son
-        # resultat plutot que de le recommencer.
         evenement.wait()
         return
 
-    try :
+    try:
         _executer(video_id)
-    finally :
+    finally:
         with _VEROU_TRAITEMENTS:
             _TRAITEMENTS_EN_COURS.pop(video_id, None)
         evenement.set()
 
-
-def _executer (video_id):
-    try :
-        video = Video.objects.get(pk = video_id)
+def _executer(video_id):
+    try:
+        video = Video.objects.get(pk=video_id)
     except Video.DoesNotExist:
         return
 
-    video.statut = Video.Statut.EN_COURS
-    video.save (update_fields = ["statut"])
+    # Chemin de la vidéo originale locale : backend/DATA/video.mp4
+    dossier_data = Path(settings.MEDIA_ROOT).resolve()
+    chemin_source = dossier_data / "video.mp4"
 
-    try :
-        _traiter(video)
+    # Si la vidéo source est absente : aucune analyse lancée, compteurs à zéro
+    if not chemin_source.exists():
+        video.statut = Video.Statut.EN_ATTENTE
+        video.message_erreur = "Vidéo originale absente. Veuillez placer le fichier vidéo dans backend/DATA/video.mp4"
+        video.nb_vehicules_detectes = 0
+        video.detections_par_type = {}
+        Passage.objects.filter(video=video).delete()
+        video.save(update_fields=["statut", "message_erreur", "nb_vehicules_detectes", "detections_par_type"])
+        return
+
+    # Réinitialisation stricte des compteurs au début d'une nouvelle analyse
+    Passage.objects.filter(video=video).delete()
+    video.statut = Video.Statut.EN_COURS
+    video.message_erreur = ""
+    video.nb_vehicules_detectes = 0
+    video.detections_par_type = {}
+    video.save(update_fields=["statut", "message_erreur", "nb_vehicules_detectes", "detections_par_type"])
+
+    try:
+        _traiter(video, chemin_source)
         video.statut = Video.Statut.TERMINEE
         video.message_erreur = ""
-
     except Exception as exc:
         video.statut = Video.Statut.ERREUR
-        video.message_erreur = str  (exc)
-
-    finally :
+        video.message_erreur = f"Échec de l'analyse YOLO : {str(exc)}"
+    finally:
         video.traite_le = timezone.now()
-        video.save(update_fields = ["statut","message_erreur","traite_le","largeur","hauteur",
-                                    "nb_vehicules_detectes","detections_par_type"])
+        video.save(update_fields=[
+            "statut", "message_erreur", "traite_le", "largeur", "hauteur",
+            "nb_vehicules_detectes", "detections_par_type"
+        ])
         connection.close()
 
-
-def _traiter (video):
-
+def _traiter(video, chemin_source: Path):
     import cv2
     from ultralytics import YOLO
 
-    chemin = video.fichier.path
-    cap = cv2.VideoCapture(chemin)
+    cap = cv2.VideoCapture(str(chemin_source))
     if not cap.isOpened():
-        raise RuntimeError (f"Impossible d'ouvrir la video:{chemin}")
+        raise RuntimeError(f"Impossible d'ouvrir la vidéo source : {chemin_source}")
 
-
-    fps_video = cap.get(cv2.CAP_PROP_FPS) or 25
-    largeur = int (cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    hauteur = int (cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    video.largeur , video.hauteur = largeur , hauteur
+    fps_video = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    largeur = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    hauteur = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    video.largeur, video.hauteur = largeur, hauteur
 
     camera = video.camera
-    ligne_relative = ((camera.ligne_x1, camera.ligne_y1),(camera.ligne_x2, camera.ligne_y2))
-    compteur = CompteurVehicules (
-        ligne_relative, largeur , hauteur,
+    ligne_relative = ((camera.ligne_x1, camera.ligne_y1), (camera.ligne_x2, camera.ligne_y2))
+    compteur = CompteurVehicules(
+        ligne_relative, largeur, hauteur,
         config.CLASSES_VEHICULES, camera.sens_1, camera.sens_2,
     )
 
-    model = YOLO (config.MODEL_NAME)
+    # Préparation de l'écriture de output.mp4
+    chemin_output = Path(settings.MEDIA_ROOT).resolve() / "output.mp4"
+    fps_sortie = max(1.0, fps_video / config.UNE_IMAGE_SUR)
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    writer = cv2.VideoWriter(str(chemin_output), fourcc, fps_sortie, (largeur, hauteur))
+
+    model = YOLO(config.MODEL_NAME)
     images_lues = 0
 
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        
-        images_lues += 1
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
 
-        if (images_lues - 1 ) % config.UNE_IMAGE_SUR != 0:
-            continue
+            images_lues += 1
+            if config.MAX_IMAGES and images_lues > config.MAX_IMAGES:
+                break
 
-        resultats = model.track(
-            frame, persist = True, tracker = "bytetrack.yaml",
-            conf = config.CONFIANCE, imgsz = config.TAILLE_IMAGE,
-            classes =list (config.CLASSES_VEHICULES.keys()),
-            device ="cpu", verbose = False,
-        )
+            if (images_lues - 1) % config.UNE_IMAGE_SUR != 0:
+                continue
 
-        temps_video_s = (images_lues - 1) /fps_video
-        compteur.mettre_a_jour(resultats[0], temps_video_s)
+            resultats = model.track(
+                frame, persist=True, tracker="bytetrack.yaml",
+                conf=config.CONFIANCE, imgsz=config.TAILLE_IMAGE,
+                classes=list(config.CLASSES_VEHICULES.keys()),
+                device="cpu", verbose=False,
+            )
 
-    cap .release()
+            temps_video_s = (images_lues - 1) / fps_video
+            if resultats and len(resultats) > 0:
+                compteur.mettre_a_jour(resultats[0], temps_video_s)
 
-    # Synthèse des detections : nombre de vehicules distincts detectes sur la
-    # video et repartition par type (independant de la ligne de comptage).
+            # Dessin des détections réelles sur l'image de sortie
+            frame_annotee = compteur.dessiner(frame)
+            if writer.isOpened():
+                writer.write(frame_annotee)
+    finally:
+        cap.release()
+        if writer.isOpened():
+            writer.release()
+
+    # Synthèse des détections réelles YOLO (véhicules distincts vus)
     resume = compteur.resume_detections()
     video.nb_vehicules_detectes = resume["nombre"]
     video.detections_par_type = resume["par_type"]
 
+    # Enregistrement des passages réels ayant franchi la ligne virtuelle
     Passage.objects.bulk_create([
-        Passage(video= video, temps_s = p["temps_s"], id_vehicule = p["id_vehicule"],
-                type = p["type"], sens =p["sens"])
-
+        Passage(
+            video=video,
+            temps_s=p["temps_s"],
+            id_vehicule=p["id_vehicule"],
+            type=p["type"],
+            sens=p["sens"],
+        )
         for p in compteur.passages
     ])
-    

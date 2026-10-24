@@ -1,0 +1,6 @@
+{
+  "name": "Traffic_Gestion",
+  "description": "Solution de comptage automatique de véhicules par vidéo avec détection par type et par sens",
+  "permissions": [],
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

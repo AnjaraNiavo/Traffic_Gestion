@@ -1,21 +1,16 @@
 from django.contrib import admin
-from .models import Camera , Video, Passage
+from .models import Camera, Video, Passage
 
-@admin.register (Camera)
-class CameraAdmin (admin.ModelAdmin):
-    list_display = ("nom","proprietaire","sens_1","sens_2","cree_le")
-    list_filter = ("proprietaire",)
-    readonly_fields = ("cree_le",)
-
+@admin.register(Camera)
+class CameraAdmin(admin.ModelAdmin):
+    list_display = ('nom', 'proprietaire', 'cree_le')
 
 @admin.register(Video)
-class VideoAdmin (admin.ModelAdmin):
-    list_display = ("fichier", "camera","statut","date_debut","cree_le","traite_le")
-    list_filter = ("statut","camera","date_debut")
-    readonly_fields = ("statut","message_erreur","largeur","hauteur","traite_le","date_debut","cree_le")
-
+class VideoAdmin(admin.ModelAdmin):
+    list_display = ('fichier', 'camera', 'statut', 'nb_vehicules_detectes', 'traite_le')
+    list_filter = ('statut',)
 
 @admin.register(Passage)
-class PassageAdmin (admin.ModelAdmin):
-    list_display = ("video","temps_s","id_vehicule", "type","sens")
-    list_filter = ("video","type","sens")
+class PassageAdmin(admin.ModelAdmin):
+    list_display = ('id_vehicule', 'type', 'sens', 'temps_s', 'video')
+    list_filter = ('type', 'sens')

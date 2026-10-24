@@ -24,3 +24,9 @@ npm-debug.log*
 # Fichiers locaux / modeles
 *.pt
 .DS_Store
+
+# Fichiers videos volumineux (backend/DATA/)
+backend/DATA/*.mp4
+backend/DATA/.cache_media/
+!backend/DATA/.gitkeep
+comptage/*.mp4
