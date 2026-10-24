@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Environnement virtuel local
+env/
+
+# Django
+db.sqlite3
+db.sq
+media/
+staticfiles/
+*.log
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Fichiers locaux / modeles
+*.pt
+.DS_Store

@@ -1,0 +1,48 @@
+# ===== Environnements virtuels Python =====
+env/
+venv/
+.venv/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ===== Secrets et configuration locale (clés TomTom, mot de passe PostgreSQL) =====
+.env
+.env.*
+!.env.example
+
+# ===== Django =====
+db.sqlite3
+*.sqlite3
+media/
+staticfiles/
+*.log
+
+# ===== Fichiers générés par l'IA =====
+outputs/
+comptage/
+runs/
+*.pt
+
+# ===== Vidéos lourdes du dossier Data =====
+Data/*.mp4
+Data/*.avi
+Data/*.mov
+Data/*.mkv
+# Pour garder video.mp4 dans Git, décommentez la ligne suivante :
+# !Data/video.mp4
+
+# ===== Frontend (React / Vite) =====
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+
+# ===== Éditeur et système =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
