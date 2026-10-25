@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { checkDjangoHealth } from '../api/api'
-import LecteurVideo from '../components/LecteurVideo'
 import {
   Compass, Video as VideoIcon, BarChart3, BarChart2, History, Menu, X, RefreshCw,
   Loader2, Map, MapPin, Layers, TrendingUp, Activity, Gauge,
@@ -31,7 +30,7 @@ export default function TableauDeBord() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [activeSection, setActiveSection] = useState<'carte' | 'video' | 'stats' | 'historique'>('carte')
+  const [activeSection, setActiveSection] = useState<'carte' | 'video' | 'stats' | 'historique' | 'quartier'>('carte')
   const [searchQuery, setSearchQuery] = useState('')
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -105,46 +104,56 @@ export default function TableauDeBord() {
     return labels[level]
   }
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true)
-    try {
-      const [camRes, statRes, vidRes] = await Promise.allSettled([
-        api.get('/cameras/'),
-        api.get(`/statistiques/?jours=${jours}`),
-        api.get('/videos/'),
-      ])
-      if (camRes.status === 'fulfilled') {
-        setCameras(camRes.value.data.results || camRes.value.data || [])
-      }
-      if (statRes.status === 'fulfilled') {
-        setStats(statRes.value.data.results || statRes.value.data || null)
-      } else {
-        setStats(null)
-      }
-      if (vidRes.status === 'fulfilled') {
-        setVideos(vidRes.value.data.results || vidRes.value.data || [])
-      }
-    } catch (err: any) {
-      if (err.code === 'ERR_NETWORK' || !err.response) {
-        setConnexionError('Serveur Django distant injoignable. Mode local activé.')
-      } else {
-        setConnexionError(
-          err.response?.data?.detail || "Erreur lors du chargement des données."
-        )
-      }
-    } finally {
-      setLoading(false)
+    const [camRes, statRes, vidRes] = await Promise.allSettled([
+      api.get('/cameras/'),
+      api.get(`/statistiques/?jours=${jours}`),
+      api.get('/videos/'),
+    ])
+    if (camRes.status === 'fulfilled') {
+      setCameras(camRes.value.data.results || camRes.value.data || [])
+    } else {
+      setCameras([])
     }
-  }
+    if (statRes.status === 'fulfilled') {
+      setStats(statRes.value.data.results || statRes.value.data || null)
+    } else {
+      setStats(null)
+    }
+    if (vidRes.status === 'fulfilled') {
+      const videosChargees = vidRes.value.data.results || vidRes.value.data || []
+      setVideos(videosChargees)
+      setRefreshing(videosChargees.some((video: VideoItem) => video.statut === 'en_cours'))
+    } else {
+      setVideos([])
+      setRefreshing(false)
+    }
+    const erreur = statRes.status === 'rejected'
+      ? statRes.reason
+      : vidRes.status === 'rejected'
+        ? vidRes.reason
+        : null
+    if (erreur) {
+      if (erreur.code === 'ERR_NETWORK' || !erreur.response) {
+        setConnexionError('Impossible de joindre le backend Django. Vérifiez que le serveur est démarré.')
+      } else {
+        setConnexionError(erreur.response?.data?.detail || "Erreur lors du chargement des compteurs du backend.")
+      }
+    } else {
+      setConnexionError(null)
+    }
+    setLoading(false)
+  }, [jours])
 
   const relancerAnalyse = async () => {
     setRefreshing(true)
+    setConnexionError(null)
     try {
       await api.post('/analyse-relance/', {})
-      setRefreshing(false)
-      loadData()
+      await loadData()
     } catch (err: any) {
-      setConnexionError("Échec du lancement de l'analyse.")
+      setConnexionError(err.response?.data?.detail || "Échec du lancement de l'analyse.")
       setRefreshing(false)
     }
   }
@@ -154,9 +163,18 @@ export default function TableauDeBord() {
       const result = await checkDjangoHealth()
       setDjangoOnline(result.ok)
     }
-    checkHealth()
-    loadData()
-  }, [jours])
+    void checkHealth()
+    void loadData()
+  }, [loadData])
+
+  useEffect(() => {
+    if (!videos.some((video) => video.statut === 'en_cours')) return
+
+    const timer = window.setTimeout(() => {
+      void loadData()
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [videos, loadData])
 
   const handleJoursChange = (val: string) => {
     setJours(val)
@@ -165,8 +183,6 @@ export default function TableauDeBord() {
   const navItems = [
     { key: 'carte', label: 'Carte', icon: Map },
     { key: 'video', label: 'Lecture vidéo', icon: VideoIcon },
-    { key: 'stats', label: 'Statistiques', icon: BarChart3 },
-    { key: 'historique', label: 'Historique', icon: History },
   ]
 
 
@@ -376,13 +392,135 @@ export default function TableauDeBord() {
         {/* ── Video Section ── */}
         {activeSection === 'video' && (
           <section className="p-6">
-            <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <h2 className="text-xl font-bold">Lecture vidéo</h2>
-              <div className="text-sm text-[#666666]">
-                {videos.length} vidéo{videos.length > 1 ? 's' : ''} disponible{videos.length > 1 ? 's' : ''}
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-xl font-bold">Lecture vidéo et comptage</h2>
+                <p className="mt-1 text-sm text-[#666666]">
+                  Compteurs issus des analyses YOLO enregistrées par Django.
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                disabled={loading}
+                className="btn-secondaire self-start text-sm sm:self-auto"
+              >
+                <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                Actualiser
+              </button>
             </div>
-            <LecteurVideo activeVideoIndex={0} videos={videos} />
+
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+              <div className="space-y-4">
+                <div className="carte-p overflow-hidden">
+                  <h3 className="border-b border-[#303030] px-4 py-3 text-sm font-semibold">video.mp4</h3>
+                  <video
+                    src="/api/medias/source/"
+                    controls
+                    autoPlay
+                    loop
+                    playsInline
+                    muted
+                    preload="metadata"
+                    className="aspect-video w-full bg-black object-contain"
+                    data-testid="video-source"
+                  />
+                </div>
+                <div className="carte-p overflow-hidden">
+                  <h3 className="border-b border-[#303030] px-4 py-3 text-sm font-semibold">output.mp4</h3>
+                  <video
+                    src="/api/medias/annotee/"
+                    controls
+                    autoPlay
+                    loop
+                    playsInline
+                    muted
+                    preload="metadata"
+                    className="aspect-video w-full bg-black object-contain"
+                    data-testid="video-annotee"
+                  />
+                </div>
+              </div>
+
+              <aside className="space-y-4">
+                <div className="carte-p p-4">
+                  <div className="mb-4 flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-semibold">Nombre total de véhicules</h3>
+                      <p className="mt-1 text-xs text-[#666666]">
+                        Analyses terminées sur {jours} jour{jours === '1' ? '' : 's'}
+                      </p>
+                    </div>
+                    {refreshing && <Loader2 className="h-5 w-5 animate-spin text-[#8B7CFF]" />}
+                  </div>
+                  {loading ? (
+                    <div className="flex items-center gap-2 py-3 text-sm text-[#A1A1AA]" role="status">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#8B7CFF]" />
+                      Chargement des compteurs depuis Django…
+                    </div>
+                  ) : stats?.resultats_disponibles ? (
+                    <p className="text-4xl font-bold text-[#F5F5F5]">{stats.total_detectes}</p>
+                  ) : videos.some((video) => video.statut === 'en_cours') ? (
+                    <p className="text-sm text-[#F59E0B]">
+                      Analyse YOLO en cours. Les compteurs seront actualisés à la fin.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-[#A1A1AA]">
+                      {stats?.message || "Aucune analyse terminée n'est disponible pour cette période."}
+                    </p>
+                  )}
+                </div>
+
+                <div className="carte-p p-4">
+                  <h3 className="mb-4 text-base font-semibold">Nombre par type de véhicule</h3>
+                  {loading ? (
+                    <div className="flex items-center gap-2 py-3 text-sm text-[#A1A1AA]" role="status">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#8B7CFF]" />
+                      Chargement des types…
+                    </div>
+                  ) : stats?.resultats_disponibles ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      {stats.par_type_detectes.map((item) => (
+                        <div key={item.type} className="rounded-lg border border-[#303030] bg-[#1A1A1A] p-3">
+                          <p className="text-xs capitalize text-[#A1A1AA]">{item.type}</p>
+                          <p className="mt-1 text-2xl font-semibold">{item.nombre}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-[#666666]">
+                      {videos.some((video) => video.statut === 'en_cours')
+                        ? "Les résultats par type seront affichés après l'analyse."
+                        : "Aucun résultat de détection par type n'est disponible."}
+                    </p>
+                  )}
+                </div>
+
+                {videos.some((video) => video.statut === 'terminee') && (
+                  <div className="carte-p p-4">
+                    <h3 className="mb-3 text-sm font-semibold">Résultats par caméra et vidéo</h3>
+                    <div className="space-y-2">
+                      {videos.filter((video) => video.statut === 'terminee').map((video) => (
+                        <div key={video.id} className="rounded-lg border border-[#303030] bg-[#1A1A1A] p-3">
+                          <div className="flex justify-between gap-3 text-sm">
+                            <span>
+                              {video.camera_nom || `Caméra ${video.camera ?? ''}`} ·{' '}
+                              {typeof video.fichier === 'string' ? video.fichier : video.fichier.name}
+                            </span>
+                            <span className="font-semibold">{video.nb_vehicules_detectes ?? 0}</span>
+                          </div>
+                          {video.detections_par_type && (
+                            <p className="mt-1 text-xs text-[#888888]">
+                              {Object.entries(video.detections_par_type).map(([type, nombre]) => `${type}: ${nombre}`).join(' · ') || 'Aucune détection'}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </aside>
+            </div>
           </section>
         )}
 
@@ -587,11 +725,13 @@ export default function TableauDeBord() {
             ) : (
               <div className="overflow-x-auto rounded-xl border border-[#303030]">
                 <table className="w-full border-collapse text-sm">
-                  
                   <tbody>{videos
-                      .filter(v => !searchQuery || v.nom?.toLowerCase().includes(searchQuery.toLowerCase()))
+                      .filter((video) => {
+                        const nomFichier = typeof video.fichier === 'string' ? video.fichier : video.fichier.name
+                        return !searchQuery || `${nomFichier} ${video.camera_nom || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
+                      })
                       .map((video) => {
-                        const isExpanded = expandedId === video.id
+                        const isExpanded = expandedId === String(video.id)
                         return (
                           <React.Fragment key={video.id}>
                             <tr className="border-b border-[#303030] hover:bg-[#1A1A1A] transition-colors">
@@ -718,8 +858,103 @@ export default function TableauDeBord() {
             )}
           </section>
         )}
+        {/* ── Quartier Section ── */}
+        {activeSection === 'quartier' && (
+          <section className="p-6">
+            <h2 className="text-xl font-bold text-[#F5F5F5] mb-4">Quartiers les plus congestionnés</h2>
+            <div className="bg-[#151515] rounded-lg p-4">
+              {/* Statement about data limitations */}
+              <p className="text-[#666666] text-sm">
+                Les données de congestion par quartier d'Antananarivo ne sont pas disponibles
+                via les sources actuellement accessibles. Les données de trafic disponibles
+                comprennent le comptage de véhicules, les statistiques par type et direction,
+                ainsi que les détections par caméra, mais l'information géographique par quartier
+                (noms de quartiers, coordonnées GPS, zones d'Antananarivo) n'est pas fournie
+                par les capteurs ou l'API TAG-IP observée.
+              </p>
+
+              {/* Available data section */}
+              <div className="mt-4 space-y-4">
+                {/* Cameras available */}
+                <div>
+                  <h3 className="text-sm font-bold text-[#F5F5F5] mb-2">Caméras disponibles ({cameras.length})</h3>
+                  {cameras.length === 0 ? (
+                    <p className="text-[#555555] text-xs">Aucune caméra configurée</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {cameras.map((camera) => (
+                        <div key={camera.id} className="bg-[#2a2a2a] rounded px-3 py-2 text-xs">
+                          <div className="font-medium">{camera.nom}</div>
+                          <div className="text-[#888888] small">
+                            Ligne comptage: ({(camera.ligne_x1 ?? 0).toFixed(2)}, {(camera.ligne_y1 ?? 0).toFixed(2                            )}
+                            → ({(camera.ligne_x2 ?? 0).toFixed(2)}, {(camera.ligne_y2 ?? 0).toFixed(2)})
+                          </div>
+                          <div className="text-[#888888] small mt-1">
+                            Sens: {camera.sens_1}, {camera.sens_2}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Statistics overview */}
+                {stats && (
+                  <div>
+                    <h3 className="text-sm font-bold text-[#F5F5F5] mb-2">Statistiques générales</h3>
+                    <div className="grid grid-cols-2 gap-2 text-[#666666] text-xs">
+                      <div>Total passages: {stats.total}</div>
+                      <div>Aujourd'hui: {stats.aujourd_hui}</div>
+                      <div>Par type: {stats.par_type.map((t) => `${t.type}: ${t.nombre}`).join(', ')}</div>
+                      <div>Par sens: {stats.par_sens?.map((s) => `${s.sens}: ${s.nombre}`).join(', ')}</div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Videos section - display two videos vertically */}
+                <div className="mt-4 space-y-4">
+                  <video
+                    src="/api/medias/source/"
+                    className="w-full max-w-md rounded-lg"
+                    controls
+                    autoPlay
+                  />
+                  <video
+                    src="/api/medias/annotee/"
+                    className="w-full max-w-md rounded-lg"
+                    controls
+                  />
+                  <div className="grid grid-cols-3 gap-2 text-[#666666] text-xs">
+                    <div>Total: {stats?.resultats_disponibles ? stats.total_detectes : '—'}</div>
+                    <div>Aujourd'hui: {stats?.resultats_disponibles ? stats.aujourd_hui_detectes : '—'}</div>
+                    <div>Par type: {stats?.resultats_disponibles ? stats.par_type_detectes.map((t) => `${t.type}: ${t.nombre}`).join(', ') : '—'}</div>
+                  </div>
+                </div>
+
+                {/* Vehicle detections per camera */}
+                <div>
+                  <h3 className="text-sm font-bold text-[#F5F5F5] mb-2">
+                    Detections par caméra ({videos.length} vidéos)
+                  </h3>
+                  {videos.length === 0 ? (
+                    <p className="text-[#555555] text-xs">Aucune vidéo analysée</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {videos.filter((video) => video.statut === 'terminee').map((video) => (
+                        <div key={video.id} className="bg-[#2a2a2a] rounded px-2 py-1">
+                          {video.camera_nom}: {video.nb_vehicules_detectes || 0} vh
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+        {/* ── Quartier Section ── */}
       </div>
     </div>
+
   )
 }
-

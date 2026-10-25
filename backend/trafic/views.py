@@ -19,6 +19,7 @@ from .medias import (
     NOM_ANNOTEE,
 )
 from .models import Camera, Video, Passage
+from .parametres_ia import CLASSES_VEHICULES
 from .serializers import CameraSerializer, VideoSerializer, PassageSerializer
 
 class ConnexionSerializer(TokenObtainPairSerializer):
@@ -141,6 +142,9 @@ def statistiques_globales(request):
             "total_detectes": 0,
             "aujourd_hui_detectes": 0,
             "par_type_detectes": [],
+            "analyse_terminee": False,
+            "analyse_en_cours": False,
+            "resultats_disponibles": False,
         })
 
     try:
@@ -172,13 +176,15 @@ def statistiques_globales(request):
     if camera_id:
         qs_videos = qs_videos.filter(camera_id=camera_id)
 
-    total_detectes = sum(v.nb_vehicules_detectes or 0 for v in qs_videos)
-    repartition_detectes = {}
-    for v in qs_videos:
+    videos_terminees = qs_videos.filter(statut=Video.Statut.TERMINEE)
+    videos_en_cours = qs_videos.filter(statut=Video.Statut.EN_COURS)
+    total_detectes = sum(v.nb_vehicules_detectes or 0 for v in videos_terminees)
+    repartition_detectes = {nom: 0 for nom in CLASSES_VEHICULES.values()}
+    for v in videos_terminees:
         for t, n in (v.detections_par_type or {}).items():
             repartition_detectes[t] = repartition_detectes.get(t, 0) + (n or 0)
 
-    videos_aujourd_hui = qs_videos.filter(date_debut__date=aujourd_hui)
+    videos_aujourd_hui = videos_terminees.filter(date_debut__date=aujourd_hui)
     aujourd_hui_detectes = sum(v.nb_vehicules_detectes or 0 for v in videos_aujourd_hui)
 
     # Répartition journalière réelle
@@ -210,6 +216,9 @@ def statistiques_globales(request):
         "par_type_detectes": [
             {"type": t, "nombre": n} for t, n in sorted(repartition_detectes.items())
         ],
+        "analyse_terminee": videos_terminees.exists(),
+        "analyse_en_cours": videos_en_cours.exists(),
+        "resultats_disponibles": videos_terminees.exists(),
     })
 
 
@@ -227,6 +236,9 @@ def relancer_analyse(request):
     if video is None:
         video = Video.objects.create(camera=camera, fichier="video.mp4")
 
+    video.statut = Video.Statut.EN_COURS
+    video.message_erreur = ""
+    video.save(update_fields=["statut", "message_erreur"])
     threading.Thread(target=traiter_video, args=(video.id,), daemon=True).start()
     return Response(
         {"ok": True, "video_id": video.id, "message": "Analyse lancée"},

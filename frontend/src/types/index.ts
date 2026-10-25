@@ -68,6 +68,9 @@ export interface SensCount {
 export interface StatistiquesData {
   video_source_presente?: boolean
   message?: string
+  analyse_terminee?: boolean
+  analyse_en_cours?: boolean
+  resultats_disponibles?: boolean
   total: number
   aujourd_hui: number
   par_type: TypeCount[]
