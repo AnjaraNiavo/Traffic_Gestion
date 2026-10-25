@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+db.sqlite3
+*.log
+DATA/*.mp4
+DATA/.cache_media/
+!DATA/.gitkeep
