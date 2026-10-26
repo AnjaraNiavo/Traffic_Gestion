@@ -7,7 +7,7 @@ from django.utils import timezone
 from . import parametres_ia as config
 from .compteur import CompteurVehicules
 from .medias import encoder_h264
-from .models import Passage, Video
+from .models import EchantillonTrafic, Passage, Video
 
 _TRAITEMENTS_EN_COURS = {}
 _VEROU_TRAITEMENTS = threading.Lock()
@@ -49,11 +49,13 @@ def _executer(video_id):
         video.nb_vehicules_detectes = 0
         video.detections_par_type = {}
         Passage.objects.filter(video=video).delete()
+        EchantillonTrafic.objects.filter(video=video).delete()
         video.save(update_fields=["statut", "message_erreur", "nb_vehicules_detectes", "detections_par_type"])
         return
 
     # Réinitialisation stricte des compteurs au début d'une nouvelle analyse
     Passage.objects.filter(video=video).delete()
+    EchantillonTrafic.objects.filter(video=video).delete()
     video.statut = Video.Statut.EN_COURS
     video.message_erreur = ""
     video.nb_vehicules_detectes = 0
@@ -93,16 +95,26 @@ def _traiter(video, chemin_source: Path):
     compteur = CompteurVehicules(
         ligne_relative, largeur, hauteur,
         config.CLASSES_VEHICULES, camera.sens_1, camera.sens_2,
+        zone_y1=camera.zone_y1,
+        zone_y2=camera.zone_y2,
+        distance_zone_m=camera.distance_zone_m,
     )
 
-    # Préparation de l'écriture de output.mp4
-    chemin_output = Path(settings.MEDIA_ROOT).resolve() / "output.mp4"
+    dossier_sortie = Path(settings.MEDIA_ROOT).resolve()
+    chemin_annotee = dossier_sortie / "output.mp4"
+    model = YOLO(config.MODEL_NAME)
     fps_sortie = max(1.0, fps_video / config.UNE_IMAGE_SUR)
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    writer = cv2.VideoWriter(str(chemin_output), fourcc, fps_sortie, (largeur, hauteur))
+    if chemin_annotee.exists():
+        chemin_annotee.unlink()
+    writer = cv2.VideoWriter(str(chemin_annotee), fourcc, fps_sortie, (largeur, hauteur))
+    if not writer.isOpened():
+        writer.release()
+        cap.release()
+        raise RuntimeError("Impossible de créer la vidéo annotée.")
 
-    model = YOLO(config.MODEL_NAME)
     images_lues = 0
+    echantillons_trafic = []
 
     try:
         while True:
@@ -125,19 +137,22 @@ def _traiter(video, chemin_source: Path):
             )
 
             temps_video_s = (images_lues - 1) / fps_video
-            if resultats and len(resultats) > 0:
-                compteur.mettre_a_jour(resultats[0], temps_video_s)
+            resultat = resultats[0] if resultats and len(resultats) > 0 else None
+            compteur.mettre_a_jour(resultat, temps_video_s)
+            mesures = compteur.mesures_trafic(temps_video_s)
+            echantillons_trafic.append(EchantillonTrafic(
+                video=video,
+                temps_s=temps_video_s,
+                vehicules_visibles=len(compteur.points_courants),
+                **mesures,
+            ))
 
-            # Dessin des détections réelles sur l'image de sortie
-            frame_annotee = compteur.dessiner(frame)
-            if writer.isOpened():
-                writer.write(frame_annotee)
+            writer.write(compteur.dessiner(frame.copy()))
     finally:
         cap.release()
-        if writer.isOpened():
-            writer.release()
+        writer.release()
 
-    encoder_h264(chemin_output)
+    encoder_h264(chemin_annotee)
 
     # Synthèse des détections réelles YOLO (véhicules distincts vus)
     resume = compteur.resume_detections()
@@ -155,3 +170,4 @@ def _traiter(video, chemin_source: Path):
         )
         for p in compteur.passages
     ])
+    EchantillonTrafic.objects.bulk_create(echantillons_trafic, batch_size=1000)

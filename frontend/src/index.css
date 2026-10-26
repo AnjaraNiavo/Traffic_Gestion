@@ -100,32 +100,78 @@
     margin-left: 0.25rem;
   }
 
-  .map-tiles-dark .leaflet-tile-pane {
-    filter: grayscale(1) invert(0.88) hue-rotate(180deg) brightness(0.78);
+  .fonctionnalites-piste {
+    animation: defilement-fonctionnalites 36s linear infinite;
   }
 
-  .leaflet-control-zoom a {
-    color: var(--text-primary) !important;
-    background-color: var(--surface) !important;
-    border-color: var(--border) !important;
+  .fonctionnalites-defilement:hover .fonctionnalites-piste,
+  .fonctionnalites-defilement:focus-within .fonctionnalites-piste {
+    animation-play-state: paused;
   }
 
-  .leaflet-control-zoom a:hover {
-    background-color: var(--surface-raised) !important;
+  .fonctionnalites-groupe {
+    gap: 1.25rem;
+    padding-right: 1.25rem;
   }
 
-  .leaflet-control-attribution {
-    color: var(--text-secondary) !important;
-    background-color: rgba(20, 20, 20, 0.9) !important;
+  .fonctionnalites-carte {
+    flex: 0 0 min(90vw, 24rem);
+    min-height: 16rem;
+    padding: 1.75rem;
+    background-image:
+      linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88));
+    background-position: center;
+    background-size: cover;
   }
 
-  .leaflet-control-attribution a {
-    color: var(--accent-hover) !important;
+  .fonctionnalites-groupe .fonctionnalites-carte:nth-child(1) {
+    background-image: linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88)), url('/images/fonctionnalite-carte.svg');
+  }
+
+  .fonctionnalites-groupe .fonctionnalites-carte:nth-child(2) {
+    background-image: linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88)), url('/images/fonctionnalite-statistiques.svg');
+  }
+
+  .fonctionnalites-groupe .fonctionnalites-carte:nth-child(3) {
+    background-image: linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88)), url('/images/fonctionnalite-video.svg');
+  }
+
+  .fonctionnalites-groupe .fonctionnalites-carte:nth-child(4) {
+    background-image: linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88)), url('/images/fonctionnalite-securite.svg');
+  }
+
+  .fonctionnalites-groupe .fonctionnalites-carte:nth-child(5) {
+    background-image: linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88)), url('/images/fonctionnalite-congestion.svg');
+  }
+
+  .fonctionnalites-groupe .fonctionnalites-carte:nth-child(6) {
+    background-image: linear-gradient(rgba(20, 20, 20, 0.78), rgba(20, 20, 20, 0.88)), url('/images/fonctionnalite-local.svg');
+  }
+
+  .comment-etape {
+    min-height: 14rem;
+    padding: 1.5rem;
+  }
+
+  @keyframes defilement-fonctionnalites {
+    to {
+      transform: translateX(-50%);
+    }
   }
 
   .btn-ghost {
     @apply btn bg-transparent;
     color: var(--text-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fonctionnalites-defilement {
+      overflow-x: auto;
+    }
+
+    .fonctionnalites-piste {
+      animation: none !important;
+    }
   }
 
   .btn-ghost:hover {

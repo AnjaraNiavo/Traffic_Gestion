@@ -2,8 +2,12 @@ export interface User {
   id: number
   username: string
   email: string
+  first_name?: string
+  last_name?: string
   est_superuser?: boolean
 }
+
+export type ProfileUpdate = Pick<User, 'username' | 'first_name' | 'last_name'>
 
 export interface Camera {
   id: number
@@ -44,6 +48,23 @@ export interface Passage {
   type: 'voiture' | 'moto' | 'bus' | 'camion' | string
   sens: string
   cree_le?: string
+}
+
+export interface EchantillonTrafic {
+  temps_s: number
+  vehicules_visibles: number
+  vitesse_moyenne_kmh: number | null
+  densite_vehicules_km: number | null
+  duree_ralenti_s: number | null
+}
+
+export interface AnalyseCongestion {
+  calibration_configuree: boolean
+  seuil_ralenti_kmh: number
+  echantillons: EchantillonTrafic[]
+  vitesse_moyenne_kmh: number | null
+  densite_vehicules_km: number | null
+  duree_ralenti_s: number | null
 }
 
 export interface JourStat {

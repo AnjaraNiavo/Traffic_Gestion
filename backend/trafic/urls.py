@@ -14,6 +14,7 @@ from .views import (
     sante,
     relancer_analyse,
     passages_video,
+    graphique_embouteillage,
     media_video,
 )
 
@@ -24,6 +25,7 @@ router.register("passages", PassageViewSet, basename="passages")
 
 urlpatterns = [
     path("videos/<int:video_id>/passages/", passages_video, name="passages_video"),
+    path("videos/<int:video_id>/analyse-embouteillage/", graphique_embouteillage, name="graphique_embouteillage"),
     path("media/<str:nom>/", media_video, name="media_video"),
     path("", include(router.urls)),
     path("sante/", sante, name="sante"),

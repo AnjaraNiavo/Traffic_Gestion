@@ -2,34 +2,35 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { checkDjangoHealth } from '../api/api'
-import { MapContainer, TileLayer, Circle, CircleMarker } from 'react-leaflet'
-import 'leaflet/dist/leaflet.css'
 import {
-  Compass, Video as VideoIcon, BarChart3, BarChart2, History, Menu, X, RefreshCw, LayoutDashboard,
+  Compass, BarChart3, BarChart2, History, Menu, X, RefreshCw,
   Loader2, Map, MapPin, Layers, TrendingUp, Activity, Gauge,
   Calendar, Clock, AlertTriangle, CheckCircle, Download, ExternalLink,
-  Wifi, WifiOff, Search, Filter, LogOut, Play
+  Wifi, WifiOff, Search, Filter, LogOut, Play, ChevronDown, Settings, Save
 } from 'lucide-react'
 import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend,
-  CartesianGrid, ReferenceLine, PieChart, Pie, Cell, LineChart, Line
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
+  CartesianGrid, Cell, LineChart, Line
 } from 'recharts'
 import {
-  Camera, VideoItem, StatistiquesData, TypeCount, SensCount, JourStat, Passage
+  Camera, VideoItem, StatistiquesData, TypeCount, SensCount, JourStat,
+  Passage, AnalyseCongestion
 } from '../types'
 
 type TrafficLevel = 'fluide' | 'dense' | 'congestionne' | 'inconnu'
 type PassageLecture = Pick<Passage, 'temps_s' | 'type' | 'sens'>
 
-// Modifier ces coordonnées pour placer la caméra sur le site déployé.
-const CAMERA_POSITION: [number, number] = [-18.8792, 47.5079]
-const SEUILS_CONGESTION = { fluide: 40, moderee: 80 }
+const COULEURS_TYPES_VEHICULES: Record<string, string> = {
+  voiture: '#38BDF8',
+  moto: '#34D399',
+  bus: '#FBBF24',
+  camion: '#A78BFA',
+}
 
 export default function TableauDeBord() {
-  const { isAuthenticated, user, logout } = useAuth()
+  const { isAuthenticated, user, logout, updateProfile } = useAuth()
   const navigate = useNavigate()
 
-  const [jours, setJours] = useState<string>('7')
   const [cameraId, setCameraId] = useState<string>('')
   const [cameras, setCameras] = useState<Camera[]>([])
   const [stats, setStats] = useState<StatistiquesData | null>(null)
@@ -41,15 +42,35 @@ export default function TableauDeBord() {
   const videoSourceRef = useRef<HTMLVideoElement>(null)
   const videoAnalyseeRef = useRef<HTMLVideoElement>(null)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [activeSection, setActiveSection] = useState<'carte' | 'video' | 'stats' | 'historique' | 'quartier'>('carte')
   const [searchQuery, setSearchQuery] = useState('')
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [connexionError, setConnexionError] = useState<string | null>(null)
   const [mapLoaded, setMapLoaded] = useState(false)
+  const [mapLoadError, setMapLoadError] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [profileDialogOpen, setProfileDialogOpen] = useState(false)
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const [profileForm, setProfileForm] = useState({ username: '', first_name: '', last_name: '' })
+  const [analyseCongestion, setAnalyseCongestion] = useState<AnalyseCongestion | null>(null)
+  const [graphiqueEmbouteillageErreur, setGraphiqueEmbouteillageErreur] = useState<string | null>(null)
   const [djangoOnline, setDjangoOnline] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (!profileMenuOpen) return
+
+    const timeout = window.setTimeout(() => setProfileMenuOpen(false), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [profileMenuOpen])
+
+  useEffect(() => {
+    if (mapLoaded || mapLoadError) return
+
+    const timeout = window.setTimeout(() => setMapLoadError(true), 15000)
+    return () => window.clearTimeout(timeout)
+  }, [mapLoaded, mapLoadError])
 
   const statutCouleur = (statut: string) => {
     switch (statut) {
@@ -117,14 +138,14 @@ export default function TableauDeBord() {
     return labels[level]
   }
 
-  const videoAnalysee = videos.find((video) => video.statut === 'terminee')
   const videoRecente = videos[0]
+  const videoAnalysee = videoRecente?.statut === 'terminee' ? videoRecente : undefined
 
   const loadData = useCallback(async () => {
     setLoading(true)
     const [camRes, statRes, vidRes] = await Promise.allSettled([
       api.get('/cameras/'),
-      api.get(`/statistiques/?jours=${jours}`),
+      api.get('/statistiques/?jours=7'),
       api.get('/videos/'),
     ])
     if (camRes.status === 'fulfilled') {
@@ -140,10 +161,8 @@ export default function TableauDeBord() {
     if (vidRes.status === 'fulfilled') {
       const videosChargees = vidRes.value.data.results || vidRes.value.data || []
       setVideos(videosChargees)
-      setRefreshing(videosChargees.some((video: VideoItem) => video.statut === 'en_cours'))
     } else {
       setVideos([])
-      setRefreshing(false)
     }
     const erreur = statRes.status === 'rejected'
       ? statRes.reason
@@ -160,19 +179,7 @@ export default function TableauDeBord() {
       setConnexionError(null)
     }
     setLoading(false)
-  }, [jours])
-
-  const relancerAnalyse = async () => {
-    setRefreshing(true)
-    setConnexionError(null)
-    try {
-      await api.post('/analyse-relance/', {})
-      await loadData()
-    } catch (err: any) {
-      setConnexionError(err.response?.data?.detail || "Échec du lancement de l'analyse.")
-      setRefreshing(false)
-    }
-  }
+  }, [])
 
   useEffect(() => {
     const checkHealth = async () => {
@@ -215,6 +222,34 @@ export default function TableauDeBord() {
     }
   }, [videoAnalysee?.id])
 
+  useEffect(() => {
+    if (!videoAnalysee) {
+      setAnalyseCongestion(null)
+      setGraphiqueEmbouteillageErreur(null)
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      api.get<AnalyseCongestion>(`/videos/${videoAnalysee.id}/analyse-embouteillage/`, {
+        params: { temps_s: Math.floor(tempsLecture) },
+        signal: controller.signal,
+      }).then(({ data }) => {
+        setAnalyseCongestion(data)
+        setGraphiqueEmbouteillageErreur(null)
+      }).catch((error) => {
+        if (controller.signal.aborted) return
+        console.error("Erreur lors du chargement de l'analyse de congestion.", error)
+        setGraphiqueEmbouteillageErreur("Impossible de charger l’analyse des véhicules détectés.")
+      })
+    }, 300)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [videoAnalysee?.id, Math.floor(tempsLecture)])
+
   const passagesCourants = tempsLecture > 0
     ? passagesVideo.filter((passage) => passage.temps_s <= tempsLecture)
     : []
@@ -223,105 +258,205 @@ export default function TableauDeBord() {
     type,
     nombre: passagesCourants.filter((passage) => passage.type === type).length,
   }))
-  const passagesDernieresSecondes = passagesVideo.filter(
-    (passage) => passage.temps_s <= tempsLecture && passage.temps_s > Math.max(0, tempsLecture - 30),
-  ).length
-  const debitVehiculesMinute = tempsLecture > 0 ? passagesDernieresSecondes * 2 : 0
-  const niveauCongestion = debitVehiculesMinute > SEUILS_CONGESTION.moderee
-    ? 'congestionne'
-    : debitVehiculesMinute >= SEUILS_CONGESTION.fluide
-      ? 'dense'
-      : 'fluide'
-  const couleurCongestion = niveauCongestion === 'congestionne'
-    ? 'var(--status-error)'
-    : niveauCongestion === 'dense'
-      ? 'var(--status-warning)'
-      : 'var(--status-success)'
+  const mesuresGraphiques = (analyseCongestion?.echantillons || []).map((echantillon) => ({
+    ...echantillon,
+    temps_affiche: `${Math.floor(echantillon.temps_s)} s`,
+  }))
+  const categoriesDensite = ['fluide', 'modere', 'dense', 'tres_dense'] as const
+  const creerPointDensite = (
+    temps_s: number,
+    densite: number | null,
+    categories: (typeof categoriesDensite)[number][] = [],
+  ) => ({
+    temps_s,
+    temps_affiche: `${Math.floor(temps_s)} s`,
+    densite_vehicules_km: densite,
+    densite_fluide: categories.includes('fluide') ? densite : null,
+    densite_modere: categories.includes('modere') ? densite : null,
+    densite_dense: categories.includes('dense') ? densite : null,
+    densite_tres_dense: categories.includes('tres_dense') ? densite : null,
+  })
+  const categoriePourDensite = (densite: number) => (
+    densite >= 900 ? 3 : densite >= 600 ? 2 : densite >= 300 ? 1 : 0
+  )
+  const mesuresDensiteGraphiques = (() => {
+    const echantillons = mesuresGraphiques
+    if (echantillons.length === 0) return []
 
-  const handleJoursChange = (val: string) => {
-    setJours(val)
+    const points = []
+    const premier = echantillons[0]
+    const premiereDensite = premier.densite_vehicules_km
+    points.push(creerPointDensite(
+      premier.temps_s,
+      premiereDensite,
+      premiereDensite == null ? [] : [categoriesDensite[categoriePourDensite(premiereDensite)]],
+    ))
+
+    for (let index = 1; index < echantillons.length; index += 1) {
+      const precedent = echantillons[index - 1]
+      const courant = echantillons[index]
+      const densitePrecedente = precedent.densite_vehicules_km
+      const densiteCourante = courant.densite_vehicules_km
+
+      if (densitePrecedente != null && densiteCourante != null && densitePrecedente !== densiteCourante) {
+        const transitions = [300, 600, 900]
+          .map((seuil, seuilIndex) => ({
+            seuil,
+            seuilIndex,
+            fraction: (seuil - densitePrecedente) / (densiteCourante - densitePrecedente),
+          }))
+          .filter(({ fraction }) => fraction >= 0 && fraction <= 1)
+          .sort((a, b) => a.fraction - b.fraction)
+
+        transitions.forEach(({ seuil, seuilIndex, fraction }) => {
+          const tempsTransition = precedent.temps_s + (courant.temps_s - precedent.temps_s) * fraction
+          points.push(creerPointDensite(tempsTransition, seuil, [
+            categoriesDensite[seuilIndex],
+            categoriesDensite[seuilIndex + 1],
+          ]))
+        })
+      }
+
+      points.push(creerPointDensite(
+        courant.temps_s,
+        densiteCourante,
+        densiteCourante == null ? [] : [categoriesDensite[categoriePourDensite(densiteCourante)]],
+      ))
+    }
+
+    return points
+  })()
+  const formatDureeRalenti = (duree?: number | null) => {
+    if (duree == null) return 'À calibrer'
+    const minutes = Math.floor(duree / 60)
+    const secondes = Math.floor(duree % 60)
+    return `${minutes} min ${String(secondes).padStart(2, '0')} s`
+  }
+  const densiteActuelle = analyseCongestion?.densite_vehicules_km
+  const indicateurDensite = densiteActuelle == null
+    ? null
+    : densiteActuelle >= 900
+      ? { label: 'Très dense', couleur: '#EF4444' }
+      : densiteActuelle >= 600
+        ? { label: 'Dense', couleur: '#F97316' }
+        : densiteActuelle >= 300
+          ? { label: 'Modéré', couleur: '#EAB308' }
+          : { label: 'Fluide', couleur: '#22C55E' }
+  const statutAnalyse = videoRecente?.statut || 'en_attente'
+  const initialsUtilisateur = user?.username.slice(0, 2).toUpperCase() || ''
+
+  const ouvrirEditionProfil = () => {
+    if (!user) return
+    setProfileForm({
+      username: user.username,
+      first_name: user.first_name || '',
+      last_name: user.last_name || '',
+    })
+    setProfileError(null)
+    setProfileMenuOpen(false)
+    setProfileDialogOpen(true)
   }
 
-  const navItems = [
-    { key: 'carte', label: 'Carte', icon: Map },
-    { key: 'video', label: 'Lecture vidéo', icon: VideoIcon },
-  ]
+  const enregistrerProfil = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setProfileSaving(true)
+    setProfileError(null)
+    try {
+      await updateProfile({
+        username: profileForm.username.trim(),
+        first_name: profileForm.first_name.trim(),
+        last_name: profileForm.last_name.trim(),
+      })
+      setProfileDialogOpen(false)
+    } catch (error: any) {
+      const data = error.response?.data
+      const message = data?.detail
+        || data?.username?.[0]
+        || data?.first_name?.[0]
+        || data?.last_name?.[0]
+        || "Impossible d'enregistrer les modifications du profil."
+      setProfileError(message)
+    } finally {
+      setProfileSaving(false)
+    }
+  }
 
-
-  const statutAnalyse = videoRecente?.statut || 'en_attente'
-  const dateActuelle = new Date()
-  const initialsUtilisateur = user?.username.slice(0, 2).toUpperCase() || ''
+  const synchroniserLecteurs = (
+    maitre: HTMLVideoElement,
+    action: 'play' | 'pause' | 'time' | 'rate',
+  ) => {
+    const lecteurs = [
+      videoSourceRef.current,
+      videoAnalyseeRef.current,
+    ]
+    lecteurs.forEach((lecteur) => {
+      if (!lecteur || lecteur === maitre) return
+      if (action === 'time' && Math.abs(lecteur.currentTime - maitre.currentTime) > 0.3) {
+        lecteur.currentTime = maitre.currentTime
+      } else if (action === 'play') {
+        lecteur.currentTime = maitre.currentTime
+        lecteur.playbackRate = maitre.playbackRate
+        if (lecteur.paused) {
+          lecteur.play().catch((error) => console.error('Impossible de synchroniser une visualisation vidéo.', error))
+        }
+      } else if (action === 'pause' && !lecteur.paused) {
+        lecteur.pause()
+      } else if (action === 'rate') {
+        lecteur.playbackRate = maitre.playbackRate
+      }
+    })
+  }
 
   return (
     <div className="min-h-screen bg-[var(--app-bg)] text-[var(--text-primary)]">
-      <aside className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-3 lg:inset-y-0 lg:left-0 lg:w-14 lg:flex-col lg:justify-start lg:border-b-0 lg:border-r lg:px-0 lg:py-3">
-        <button
-          type="button"
-          aria-label="Tableau de bord"
-          onClick={() => setActiveSection('carte')}
-          className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--accent)] text-white"
-        >
-          <LayoutDashboard className="h-5 w-5" />
-        </button>
-        <button
-          type="button"
-          aria-label="Déconnexion"
-          onClick={() => logout()}
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-white lg:mt-auto"
-        >
-          <LogOut className="h-5 w-5" />
-        </button>
-      </aside>
-
-      <main className="pt-14 lg:pl-14 lg:pt-0">
+      <main>
         <header className="flex min-h-16 flex-col justify-between gap-3 border-b border-[var(--border)] bg-[var(--app-bg)] px-4 py-3 sm:flex-row sm:items-center lg:px-6">
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-semibold">Tableau de bord</h1>
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
-              <span className={`h-2 w-2 rounded-full ${statutCouleur(statutAnalyse)}`} />
-              {statutLabel(statutAnalyse)}
-            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
-            <label className="flex items-center gap-2">
-              <span>Période</span>
-              <select
-                value={jours}
-                onChange={(event) => handleJoursChange(event.target.value)}
-                className="champ h-8 w-36"
-              >
-                <option value="1">Dernier jour</option>
-                <option value="7">7 derniers jours</option>
-                <option value="30">30 derniers jours</option>
-                <option value="90">90 derniers jours</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              disabled={loading}
-              className="btn-secondaire !h-8 !px-2 text-xs"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Actualiser
-            </button>
-            <button
-              type="button"
-              onClick={() => void relancerAnalyse()}
-              disabled={refreshing}
-              className="btn-secondaire !h-8 !px-2 text-xs"
-            >
-              {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              {refreshing ? 'Relance…' : "Relancer l'analyse"}
-            </button>
-            <div className="text-right">
-              <p className="font-mono tabular-nums text-[var(--text-primary)]">{dateActuelle.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</p>
-              <p>{dateActuelle.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-            </div>
+          <div className="flex items-center gap-4 text-xs text-[var(--text-secondary)]">
             {user && (
-              <div className="flex items-center gap-2 border-l border-[var(--border)] pl-4">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-raised)] font-mono text-xs text-[var(--accent)]">{initialsUtilisateur}</span>
-                <span className="max-w-40 truncate text-[var(--text-primary)]">{user.username}</span>
+              <div className="relative border-l border-[var(--border)] pl-4">
+                <button
+                  type="button"
+                  aria-label={`Profil de ${user.username}`}
+                  aria-haspopup="menu"
+                  aria-expanded={profileMenuOpen}
+                  onClick={() => setProfileMenuOpen((open) => !open)}
+                  className="flex items-center gap-2 rounded-lg p-1 text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)]"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-raised)] font-mono text-xs text-[var(--accent)]">{initialsUtilisateur}</span>
+                  <ChevronDown className={`h-4 w-4 transition-transform ${profileMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {profileMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Profil utilisateur"
+                    className="absolute right-0 top-full z-50 mt-2 min-w-40 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={ouvrirEditionProfil}
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-raised)]"
+                    >
+                      <Settings className="h-4 w-4" />
+                      Modifier le profil
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        void logout()
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[var(--status-error)] transition-colors hover:bg-[var(--surface-raised)]"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Déconnexion
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -334,144 +469,275 @@ export default function TableauDeBord() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 p-4 lg:gap-5 lg:p-6 lg:grid-cols-[250px_minmax(0,1fr)_300px]">
-          <section className="space-y-3">
-            <h2 className="text-sm font-semibold">Légende de la congestion</h2>
-            {[
-              { id: 'congestionne', label: 'TRÈS CONGESTIONNÉ', description: 'Débit élevé sur la zone.', seuil: `>${SEUILS_CONGESTION.moderee} véhicules/min`, couleur: 'var(--status-error)' },
-              { id: 'dense', label: 'CONGESTION MODÉRÉE', description: 'Circulation ralentie.', seuil: `${SEUILS_CONGESTION.fluide} à ${SEUILS_CONGESTION.moderee} véhicules/min`, couleur: 'var(--status-warning)' },
-              { id: 'fluide', label: 'FLUIDE', description: 'Pas de congestion détectée.', seuil: `<${SEUILS_CONGESTION.fluide} véhicules/min`, couleur: 'var(--status-success)' },
-            ].map((item) => (
-              <article
-                key={item.id}
-                className={`rounded-2xl border bg-[var(--surface)] p-4 ${niveauCongestion === item.id ? 'border-[var(--accent)]' : 'border-[var(--border)]'}`}
-              >
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.couleur }} />
-                  <h3 className="text-xs font-semibold tracking-wide" style={{ color: item.couleur }}>{item.label}</h3>
-                </div>
-                <p className="text-sm text-[var(--text-secondary)]">{item.description}</p>
-                <p className="mt-2 font-mono text-xs tabular-nums text-[var(--text-muted)]">{item.seuil}</p>
-              </article>
-            ))}
-          </section>
-
+        <div className="grid grid-cols-1 gap-4 p-4 lg:gap-5 lg:p-6 lg:grid-cols-[minmax(0,1fr)_300px]">
           <section className="min-w-0 space-y-4">
-            <article className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-              <div className="border-b border-[var(--border)] px-4 py-3">
-                <h2 className="text-sm font-semibold">Carte du trafic</h2>
+            <article className="overflow-hidden rounded-none border border-[var(--border)] bg-[var(--surface)]">
+              <div className="relative h-[24rem] w-full bg-[var(--surface-raised)] sm:h-[28rem]">
+                {mapLoadError ? (
+                  <div role="alert" aria-label="La carte TAG-IP n’a pas pu être chargée" className="flex h-full items-center justify-center gap-3 px-6">
+                    <a
+                      href="https://traffic.tag-ip.com/"
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Ouvrir TAG-IP dans un nouvel onglet"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-white"
+                    >
+                      <ExternalLink className="h-5 w-5" />
+                    </a>
+                  </div>
+                ) : (
+                  <>
+                    <iframe
+                      title="Carte du trafic TAG-IP"
+                      src="https://traffic.tag-ip.com/"
+                      onLoad={() => setMapLoaded(true)}
+                      onError={() => setMapLoadError(true)}
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="h-full w-full border-0"
+                    />
+                    {!mapLoaded && (
+                      <div aria-label="Chargement de la carte TAG-IP" className="absolute inset-0 flex items-center justify-center bg-[var(--surface-raised)]">
+                        <Loader2 className="h-5 w-5 animate-spin text-[var(--text-secondary)]" />
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
-              <MapContainer
-                center={CAMERA_POSITION}
-                zoom={14}
-                scrollWheelZoom
-                className="map-tiles-dark h-72 w-full sm:h-80"
-              >
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
-                <Circle
-                  center={CAMERA_POSITION}
-                  radius={150}
-                  pathOptions={{ color: couleurCongestion, fillColor: couleurCongestion, fillOpacity: 0.18, weight: 2 }}
-                />
-                <CircleMarker
-                  center={CAMERA_POSITION}
-                  radius={8}
-                  pathOptions={{ color: '#FFFFFF', fillColor: couleurCongestion, fillOpacity: 1, weight: 2 }}
-                />
-              </MapContainer>
             </article>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <article className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-                <h2 className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold">Vidéo originale</h2>
-                {videoSourceIntrouvable ? (
-                  <p className="flex aspect-video items-center justify-center px-4 text-sm text-[var(--text-muted)]">Fichier introuvable dans Data</p>
-                ) : (
-                  <video
-                    ref={videoSourceRef}
-                    src={`${api.defaults.baseURL}/media/video.mp4/`}
-                    muted
-                    playsInline
-                    preload="metadata"
-                    onError={() => setVideoSourceIntrouvable(true)}
-                    onLoadedMetadata={() => {
-                      const source = videoSourceRef.current
-                      const video = videoAnalyseeRef.current
-                      if (!source || !video) return
-                      source.currentTime = video.currentTime
-                      source.playbackRate = video.playbackRate
-                      if (!video.paused && source.paused) {
-                        source.play().catch((error) => console.error('Impossible de synchroniser la vidéo originale.', error))
-                      }
-                    }}
-                    className="aspect-video w-full bg-black object-contain"
-                  />
-                )}
-              </article>
-              <article className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-                <h2 className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold">Vidéo analysée (YOLO)</h2>
-                {videoAnalyseeIntrouvable ? (
-                  <p className="flex aspect-video items-center justify-center px-4 text-sm text-[var(--text-muted)]">Fichier introuvable dans Data</p>
-                ) : (
-                  <video
-                    ref={videoAnalyseeRef}
-                    src={`${api.defaults.baseURL}/media/output.mp4/`}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    onError={() => setVideoAnalyseeIntrouvable(true)}
-                    onLoadedMetadata={(event) => setTempsLecture(event.currentTarget.currentTime)}
-                    onTimeUpdate={(event) => {
-                      const temps = event.currentTarget.currentTime
-                      setTempsLecture(temps)
-                      const source = videoSourceRef.current
-                      if (source && Math.abs(source.currentTime - temps) > 0.3) source.currentTime = temps
-                    }}
-                    onSeeking={(event) => {
-                      const temps = event.currentTarget.currentTime
-                      setTempsLecture(temps)
-                      if (videoSourceRef.current) videoSourceRef.current.currentTime = temps
-                    }}
-                    onSeeked={(event) => {
-                      const temps = event.currentTarget.currentTime
-                      setTempsLecture(temps)
-                      if (videoSourceRef.current) videoSourceRef.current.currentTime = temps
-                    }}
-                    onPlay={() => {
-                      const source = videoSourceRef.current
-                      const video = videoAnalyseeRef.current
-                      if (!source || !video) return
-                      source.currentTime = video.currentTime
-                      source.playbackRate = video.playbackRate
-                      if (source.paused) source.play().catch((error) => console.error('Impossible de synchroniser la vidéo originale.', error))
-                    }}
-                    onPause={() => {
-                      const source = videoSourceRef.current
-                      if (source && !source.paused) source.pause()
-                    }}
-                    onRateChange={(event) => {
-                      if (videoSourceRef.current) videoSourceRef.current.playbackRate = event.currentTarget.playbackRate
-                    }}
-                    className="aspect-video w-full bg-black object-contain"
-                  />
-                )}
-              </article>
+            <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                
+                <article className="overflow-hidden rounded-none border border-[var(--border)] bg-[var(--surface)]">
+                  {videoSourceIntrouvable ? (
+                    <div aria-label="Vidéo source indisponible" className="flex aspect-video items-center justify-center text-[var(--text-muted)]">
+                      <AlertTriangle className="h-5 w-5" />
+                    </div>
+                  ) : (
+                    <video
+                      ref={videoSourceRef}
+                      src={`${api.defaults.baseURL}/media/video.mp4/`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onError={() => setVideoSourceIntrouvable(true)}
+                      onLoadedMetadata={(event) => {
+                        const maitre = videoAnalyseeRef.current
+                        if (!maitre) return
+                        event.currentTarget.currentTime = maitre.currentTime
+                        event.currentTarget.playbackRate = maitre.playbackRate
+                        if (!maitre.paused) {
+                          event.currentTarget.play().catch((error) => console.error('Impossible de synchroniser la vidéo source.', error))
+                        }
+                      }}
+                      className="aspect-video w-full bg-black object-contain"
+                    />
+                  )}
+                </article>
+              </div>
+              <div className="space-y-2">
+                
+                <article className="overflow-hidden rounded-none border border-[var(--border)] bg-[var(--surface)]">
+                  {videoAnalyseeIntrouvable ? (
+                    <div aria-label="Vidéo analysée indisponible" className="flex aspect-video items-center justify-center text-[var(--text-muted)]">
+                      <AlertTriangle className="h-5 w-5" />
+                    </div>
+                  ) : (
+                    <video
+                      ref={videoAnalyseeRef}
+                      src={`${api.defaults.baseURL}/media/output.mp4/`}
+                      aria-label="Vidéo analysée output.mp4"
+                      autoPlay
+                      muted
+                      controls
+                      playsInline
+                      preload="metadata"
+                      onError={() => setVideoAnalyseeIntrouvable(true)}
+                      onLoadedMetadata={(event) => {
+                        const maitre = event.currentTarget
+                        setTempsLecture(maitre.currentTime)
+                        maitre.play().catch((error) => console.error('Impossible de démarrer automatiquement la vidéo analysée.', error))
+                      }}
+                      onTimeUpdate={(event) => {
+                        const maitre = event.currentTarget
+                        setTempsLecture(maitre.currentTime)
+                        synchroniserLecteurs(maitre, 'time')
+                      }}
+                      onSeeking={(event) => {
+                        setTempsLecture(event.currentTarget.currentTime)
+                        synchroniserLecteurs(event.currentTarget, 'time')
+                      }}
+                      onSeeked={(event) => synchroniserLecteurs(event.currentTarget, 'time')}
+                      onPlay={(event) => synchroniserLecteurs(event.currentTarget, 'play')}
+                      onPause={(event) => synchroniserLecteurs(event.currentTarget, 'pause')}
+                      onRateChange={(event) => synchroniserLecteurs(event.currentTarget, 'rate')}
+                      className="aspect-video w-full bg-black object-contain"
+                    />
+                  )}
+                </article>
+              </div>
             </div>
 
-            <article className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: couleurCongestion }} />
-                <p className="text-sm font-medium">{niveauCongestion === 'congestionne' ? 'Très congestionné' : niveauCongestion === 'dense' ? 'Congestion modérée' : 'Fluide'}</p>
-              </div>
-              <p className="font-mono text-sm tabular-nums text-[var(--text-secondary)]">{debitVehiculesMinute} véhicules/min</p>
-            </article>
           </section>
 
-          <section className="space-y-4">
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <article className="w-full rounded-none border border-[var(--border)] bg-[var(--surface)] p-4 lg:col-span-2 lg:row-start-2">
+              <h2 className="mb-2 text-sm font-semibold">Analyse de congestion</h2>
+              
+              {graphiqueEmbouteillageErreur ? (
+                <p role="alert" className="flex aspect-[6/2.8] items-center justify-center text-center text-xs text-[var(--status-error)]">
+                  {graphiqueEmbouteillageErreur}
+                </p>
+              ) : videoRecente?.statut === 'en_cours' ? (
+                <div className="flex aspect-[6/2.8] items-center justify-center px-4 text-center text-xs text-[var(--text-secondary)]">
+                  L’analyse de la vidéo est en cours. Les mesures s’afficheront dès qu’elles seront disponibles.
+                </div>
+              ) : videoRecente?.statut === 'erreur' ? (
+                <p role="alert" className="flex aspect-[6/2.8] items-center justify-center px-4 text-center text-xs text-[var(--status-error)]">
+                  {videoRecente.message_erreur || "L’analyse de la vidéo a échoué. Relancez l’analyse pour afficher la congestion."}
+                </p>
+              ) : !videoAnalysee ? (
+                <div className="flex aspect-[6/2.8] items-center justify-center px-4 text-center text-xs text-[var(--text-muted)]">
+                  {videoRecente
+                    ? "Aucune analyse terminée. Lancez l’analyse de la vidéo pour afficher la densité du trafic."
+                    : "Aucune vidéo analysée n’est disponible pour afficher la congestion."}
+                </div>
+              ) : !analyseCongestion ? (
+                <div aria-label="Chargement de l’analyse du trafic" className="flex aspect-[6/2.8] items-center justify-center text-xs text-[var(--text-muted)]">
+                  Chargement de l’analyse…
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {!analyseCongestion.calibration_configuree && (
+                    <p className="border border-[var(--status-warning)]/40 bg-[var(--status-warning)]/10 p-3 text-xs text-[var(--text-secondary)]">
+                      Pour calculer des km/h et des véhicules/km, configurez la caméra dans Django Admin → Trafic → Caméras :
+                      indiquez la position verticale des deux limites de la zone (entre 0 et 1) et leur distance réelle en mètres,
+                      puis relancez l’analyse vidéo.
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="border border-[var(--border)] p-3">
+                      <p className="text-xs text-[var(--text-secondary)]">Vitesse moyenne</p>
+                      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                        {analyseCongestion.vitesse_moyenne_kmh == null
+                          ? (analyseCongestion.calibration_configuree ? 'Mesure en cours' : 'À calibrer')
+                          : `${analyseCongestion.vitesse_moyenne_kmh.toFixed(1)} km/h`}
+                      </p>
+                    </div>
+                    <div className="border border-[var(--border)] p-3">
+                      <p className="text-xs text-[var(--text-secondary)]">Densité du trafic</p>
+                      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                        {densiteActuelle == null
+                          ? 'À calibrer'
+                          : `${densiteActuelle.toFixed(1)} véh./km`}
+                      </p>
+                      <div
+                        role="status"
+                        aria-label={indicateurDensite ? `Densité ${indicateurDensite.label.toLowerCase()}` : 'État de densité indisponible'}
+                        className="mt-2 flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: indicateurDensite?.couleur ?? 'var(--text-muted)' }}
+                        />
+                        <span>{indicateurDensite?.label ?? 'État indisponible'}</span>
+                      </div>
+                    </div>
+                    <div className="border border-[var(--border)] p-3">
+                      <p className="text-xs text-[var(--text-secondary)]">Durée du ralentissement</p>
+                      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                        {formatDureeRalenti(analyseCongestion.duree_ralenti_s)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {analyseCongestion.calibration_configuree && (
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                      <article className="border border-[var(--border)] p-3">
+                        <h3 className="mb-2 text-xs font-medium text-[var(--text-secondary)]">Vitesse moyenne (km/h)</h3>
+                        <div className="h-52">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={mesuresGraphiques}>
+                              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                              <XAxis dataKey="temps_affiche" stroke="var(--text-muted)" fontSize={10} minTickGap={20} />
+                              <YAxis stroke="var(--text-muted)" fontSize={10} />
+                              <Tooltip
+                                labelFormatter={(_, payload) => payload?.[0]?.payload?.temps_s != null ? `${payload[0].payload.temps_s.toFixed(1)} s` : ''}
+                                formatter={(value: number) => [`${value.toFixed(1)} km/h`, 'Vitesse moyenne']}
+                                contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                              />
+                              <Bar dataKey="vitesse_moyenne_kmh" fill="#38BDF8" isAnimationActive={false} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </article>
+                      <article className="border border-[var(--border)] p-3">
+                        <h3 className="mb-2 text-xs font-medium text-[var(--text-secondary)]">Densité du trafic (véh./km)</h3>
+                        <div className="h-52">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={mesuresDensiteGraphiques}>
+                              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                              <XAxis
+                                dataKey="temps_s"
+                                type="number"
+                                domain={['dataMin', 'dataMax']}
+                                tickFormatter={(value: number) => `${Math.floor(value)} s`}
+                                stroke="var(--text-muted)"
+                                fontSize={10}
+                                minTickGap={20}
+                              />
+                              <YAxis stroke="var(--text-muted)" fontSize={10} />
+                              <Tooltip
+                                labelFormatter={(_, payload) => payload?.[0]?.payload?.temps_s != null ? `${payload[0].payload.temps_s.toFixed(1)} s` : ''}
+                                formatter={(value: number, name: string) => [`${value.toFixed(1)} véh./km`, name]}
+                                contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                              />
+                              <Line type="monotone" dataKey="densite_fluide" name="Fluide" stroke="#22C55E" dot={false} connectNulls={false} isAnimationActive={false} />
+                              <Line type="monotone" dataKey="densite_modere" name="Modéré" stroke="#EAB308" dot={false} connectNulls={false} isAnimationActive={false} />
+                              <Line type="monotone" dataKey="densite_dense" name="Dense" stroke="#F97316" dot={false} connectNulls={false} isAnimationActive={false} />
+                              <Line type="monotone" dataKey="densite_tres_dense" name="Très dense" stroke="#EF4444" dot={false} connectNulls={false} isAnimationActive={false} />
+                            </LineChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--text-secondary)]">
+                          {[
+                            { label: 'Fluide', couleur: '#22C55E' },
+                            { label: 'Modéré', couleur: '#EAB308' },
+                            { label: 'Dense', couleur: '#F97316' },
+                            { label: 'Très dense', couleur: '#EF4444' },
+                          ].map((item) => (
+                            <span key={item.label} className="inline-flex items-center gap-2">
+                              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: item.couleur }} />
+                              {item.label}
+                            </span>
+                          ))}
+                        </div>
+                      </article>
+                    </div>
+                  )}
+                </div>
+              )}
+          </article>
+
+          <section className="space-y-4 lg:col-start-2 lg:row-start-1">
+            <article className="rounded-none border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h2 className="mb-4 text-sm font-semibold">Légende de la circulation</h2>
+              <div className="space-y-3">
+                {[
+                  { label: 'Forte congestion', couleur: 'var(--status-error)' },
+                  { label: 'Circulation ralentie', couleur: '#FBBF24' },
+                  { label: 'Circulation fluide', couleur: 'var(--status-success)' },
+                ].map((item) => (
+                  <div key={item.label} className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                    <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.couleur }} />
+                    <span>{item.label}</span>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            <article className="rounded-none border border-[var(--border)] bg-[var(--surface)] p-4">
               <h2 className="mb-4 text-sm font-semibold">Véhicules par type</h2>
               <div className="space-y-3">
                 {compteursParType.map((item) => (
@@ -483,29 +749,126 @@ export default function TableauDeBord() {
               </div>
             </article>
 
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <article className="rounded-none border border-[var(--border)] bg-[var(--surface)] p-4">
               <h2 className="text-sm font-semibold">Total des véhicules</h2>
               <p className="mt-3 font-mono text-4xl font-semibold tabular-nums">{passagesCourants.length}</p>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">sur {videoAnalysee?.nb_vehicules_detectes ?? 0} au total</p>
             </article>
 
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <article className="rounded-none border border-[var(--border)] bg-[var(--surface)] p-4">
               <h2 className="mb-3 text-sm font-semibold">Répartition par type</h2>
-              <div className="h-56">
+              <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={compteursParType}>
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis dataKey="type" stroke="var(--text-muted)" fontSize={11} />
                     <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
                     <Tooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', color: 'var(--text-primary)' }} />
-                    <Bar dataKey="nombre" fill="var(--accent)" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="nombre" radius={[4, 4, 0, 0]}>
+                      {compteursParType.map((item) => (
+                        <Cell key={item.type} fill={COULEURS_TYPES_VEHICULES[item.type] ?? 'var(--accent)'} />
+                      ))}
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </article>
+
           </section>
         </div>
       </main>
+      {profileDialogOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-dialog-title"
+            className="w-full max-w-lg border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:p-8"
+          >
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                <h2 id="profile-dialog-title" className="text-xl font-semibold">Modifier le profil</h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">L’adresse e-mail ne peut pas être modifiée ici.</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setProfileDialogOpen(false)}
+                disabled={profileSaving}
+                className="flex h-9 w-9 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={enregistrerProfil} className="space-y-4">
+              <div>
+                <label htmlFor="profile-username" className="etiquette">Nom d’utilisateur</label>
+                <input
+                  id="profile-username"
+                  type="text"
+                  required
+                  maxLength={150}
+                  autoComplete="username"
+                  value={profileForm.username}
+                  onChange={(event) => setProfileForm((form) => ({ ...form, username: event.target.value }))}
+                  className="champ"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-first-name" className="etiquette">Prénom</label>
+                <input
+                  id="profile-first-name"
+                  type="text"
+                  maxLength={150}
+                  autoComplete="given-name"
+                  value={profileForm.first_name}
+                  onChange={(event) => setProfileForm((form) => ({ ...form, first_name: event.target.value }))}
+                  className="champ"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-last-name" className="etiquette">Nom</label>
+                <input
+                  id="profile-last-name"
+                  type="text"
+                  maxLength={150}
+                  autoComplete="family-name"
+                  value={profileForm.last_name}
+                  onChange={(event) => setProfileForm((form) => ({ ...form, last_name: event.target.value }))}
+                  className="champ"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-email" className="etiquette">Adresse e-mail</label>
+                <input
+                  id="profile-email"
+                  type="email"
+                  value={user?.email || ''}
+                  readOnly
+                  aria-readonly="true"
+                  className="champ cursor-not-allowed opacity-60"
+                />
+              </div>
+              {profileError && (
+                <p role="alert" className="text-sm text-[var(--status-error)]">{profileError}</p>
+              )}
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setProfileDialogOpen(false)}
+                  disabled={profileSaving}
+                  className="btn-secondaire"
+                >
+                  Annuler
+                </button>
+                <button type="submit" disabled={profileSaving} className="btn-primaire disabled:opacity-60">
+                  {profileSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

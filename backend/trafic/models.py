@@ -12,6 +12,10 @@ class Camera(models.Model):
     ligne_x2 = models.FloatField(default=1.0)
     ligne_y2 = models.FloatField(default=0.6)
 
+    zone_y1 = models.FloatField(default=0.4)
+    zone_y2 = models.FloatField(default=0.8)
+    distance_zone_m = models.FloatField(null=True, blank=True)
+
     sens_1 = models.CharField(max_length=50, default="aller")
     sens_2 = models.CharField(max_length=50, default="retour")
 
@@ -66,3 +70,21 @@ class Passage(models.Model):
 
     def __str__(self):
         return f"{self.type} #{self.id_vehicule} - {self.sens} @ {self.temps_s}s"
+
+
+class EchantillonTrafic(models.Model):
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="echantillons_trafic")
+    temps_s = models.FloatField(help_text="Instant de l'échantillon dans la vidéo, en secondes")
+    vehicules_visibles = models.PositiveIntegerField(
+        help_text="Nombre de véhicules suivis dans l'image analysée"
+    )
+    vitesse_moyenne_kmh = models.FloatField(null=True, blank=True)
+    densite_vehicules_km = models.FloatField(null=True, blank=True)
+    duree_ralenti_s = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["temps_s"]
+        indexes = [models.Index(fields=["video", "temps_s"])]
+
+    def __str__(self):
+        return f"{self.vehicules_visibles} véhicule(s) @ {self.temps_s}s"

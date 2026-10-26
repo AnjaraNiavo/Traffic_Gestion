@@ -26,39 +26,39 @@ export default function Navbar() {
     <>
       <nav className={`${surDashboard || surAuthentification ? 'hidden' : 'sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--app-bg)]'}`}>
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid min-h-14 grid-cols-2 items-center gap-y-2 py-2 md:grid-cols-3">
+          <div className="grid min-h-20 grid-cols-2 items-center gap-y-3 py-4 md:grid-cols-[auto_minmax(0,1fr)_auto]">
             <div className="flex items-center">
-              <Link to="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-                <Compass className="h-4 w-4 text-[var(--accent)]" />
-                Traffic_Gestion
+              <Link to="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl">
+                <Compass className="h-6 w-6 text-[var(--accent)]" />
+                TrafficGestion
               </Link>
             </div>
 
             {surLanding && (
-              <div className="col-span-2 flex items-center justify-center gap-5 text-xs text-[var(--text-secondary)] md:col-span-1 md:gap-6">
+              <div className="col-span-2 flex flex-nowrap items-center justify-center gap-x-3 whitespace-nowrap text-sm text-[var(--text-secondary)] sm:gap-x-5 sm:text-base md:col-span-1 md:gap-x-3 lg:gap-x-5 lg:text-lg">
                 <a href="#accueil" className="transition-colors hover:text-[var(--text-primary)]">Accueil</a>
                 <a href="#fonctionnalites" className="transition-colors hover:text-[var(--text-primary)]">Fonctionnalités</a>
                 <a href="#comment-ca-marche" className="transition-colors hover:text-[var(--text-primary)]">Comment ça marche</a>
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-3">
+            <div className="flex items-center justify-end gap-3 text-base">
               {isAuthenticated ? (
                 <>
-                  <Link to="/tableau-de-bord" className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  <Link to="/tableau-de-bord" className="text-base text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                     Tableau de bord
                   </Link>
-                  <button onClick={logout} className="btn-secondaire !h-8 !px-2 text-xs">
+                  <button onClick={logout} className="btn-secondaire !h-12 !px-5 text-base">
                     Se déconnecter
                   </button>
                 </>
               ) : (
                 <>
-                  <Link to="/connexion" className="text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]">
-                    Se connecter
+                  <Link to="/connexion" className="text-base text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]">
+                    Connexion
                   </Link>
-                  <Link to="/inscription" className="btn-primaire !h-8 !px-3 text-xs">
-                    Commencer
+                  <Link to="/inscription" className="btn-primaire !h-12 !px-5 text-base">
+                    Inscription
                   </Link>
                 </>
               )}

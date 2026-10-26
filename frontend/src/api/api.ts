@@ -11,6 +11,8 @@ export interface LocalUser {
   id: number
   username: string
   email: string
+  first_name?: string
+  last_name?: string
   password?: string
   est_superuser?: boolean
 }
@@ -354,7 +356,7 @@ function handleLocalDatabase(config: any) {
   }
 
   // 3. Utilisateur connecté /auth/moi/
-  if (url.includes('/auth/moi/') && method === 'get') {
+  if (url.includes('/auth/moi/') && (method === 'get' || method === 'patch')) {
     const users = getStoredUsers()
     const token = localStorage.getItem(ACCESS_TOKEN_KEY) || config.headers?.Authorization || ''
     let user = users[0]
@@ -365,10 +367,47 @@ function handleLocalDatabase(config: any) {
       user = users.find((u) => u.id === id) || user
     }
 
+    if (method === 'patch') {
+      const champsModifiables = ['username', 'first_name', 'last_name']
+      if (Object.keys(body).some((field) => !champsModifiables.includes(field))) {
+        return Promise.reject({
+          response: {
+            status: 400,
+            data: { detail: "Seuls le nom d'utilisateur, le prénom et le nom peuvent être modifiés." },
+          },
+        })
+      }
+
+      const username = typeof body.username === 'string' ? body.username.trim() : user.username
+      if (!username) {
+        return Promise.reject({
+          response: {
+            status: 400,
+            data: { username: ["Le nom d'utilisateur est requis."] },
+          },
+        })
+      }
+      if (users.some((storedUser) => storedUser.id !== user.id && storedUser.username.toLowerCase() === username.toLowerCase())) {
+        return Promise.reject({
+          response: {
+            status: 400,
+            data: { username: ["Ce nom d'utilisateur est déjà utilisé."] },
+          },
+        })
+      }
+
+      user.username = username
+      if (typeof body.first_name === 'string') user.first_name = body.first_name.trim()
+      if (typeof body.last_name === 'string') user.last_name = body.last_name.trim()
+      saveStoredUsers(users)
+    }
+
     return Promise.resolve({
       data: {
         id: user.id,
         username: user.username,
+        first_name: user.first_name || '',
+        last_name: user.last_name || '',
         email: user.email,
         est_superuser: user.est_superuser || false,
       },

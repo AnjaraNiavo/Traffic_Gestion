@@ -1,9 +1,11 @@
+import math
 import threading
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import viewsets, permissions, status
@@ -19,9 +21,9 @@ from .medias import (
     NOM_SOURCE,
     NOM_ANNOTEE,
 )
-from .models import Camera, Video, Passage
+from .models import Camera, EchantillonTrafic, Video, Passage
 from .parametres_ia import CLASSES_VEHICULES
-from .serializers import CameraSerializer, VideoSerializer, PassageSerializer
+from .serializers import CameraSerializer, VideoSerializer, PassageSerializer, ProfilUtilisateurSerializer
 
 class ConnexionSerializer(TokenObtainPairSerializer):
     """Accepte un nom d'utilisateur ou un e-mail."""
@@ -80,13 +82,28 @@ def inscription(request):
         status=status.HTTP_201_CREATED,
     )
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH"])
 @permission_classes([permissions.IsAuthenticated])
 def moi(request):
     user = request.user
+    if request.method == "PATCH":
+        champs_modifiables = {"username", "first_name", "last_name"}
+        champs_interdits = set(request.data.keys()) - champs_modifiables
+        if champs_interdits:
+            return Response(
+                {"detail": "Seuls le nom d'utilisateur, le prénom et le nom peuvent être modifiés."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = ProfilUtilisateurSerializer(user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+
     return Response({
         "id": user.id,
         "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
         "email": user.email,
         "est_superuser": user.is_superuser,
     })
@@ -115,8 +132,14 @@ def medias_disponibles(request):
 @api_view(["GET"])
 @permission_classes([permissions.AllowAny])
 def stream_media(request, variante):
-    """Diffuse le flux vidéo réel depuis backend/DATA/."""
-    nom_fichier = NOM_SOURCE if variante == "source" else NOM_ANNOTEE
+    """Diffuse une variante vidéo générée à partir des médias réels."""
+    variantes = {
+        "source": NOM_SOURCE,
+        "annotee": NOM_ANNOTEE,
+    }
+    nom_fichier = variantes.get(variante)
+    if nom_fichier is None:
+        return Response({"detail": "Variante vidéo non autorisée."}, status=status.HTTP_404_NOT_FOUND)
     chemin = resoudre_media(nom_fichier)
     return reponse_media(chemin, request)
 
@@ -131,6 +154,66 @@ def passages_video(request, video_id):
     )
     passages = video.passages.order_by("temps_s").values("temps_s", "type", "sens")
     return Response(list(passages))
+
+
+@api_view(["GET"])
+@permission_classes([permissions.IsAuthenticated])
+def graphique_embouteillage(request, video_id):
+    video = get_object_or_404(
+        Video.objects.filter(
+            Q(camera__proprietaire=request.user) | Q(camera__proprietaire__isnull=True)
+        ),
+        pk=video_id,
+    )
+    try:
+        temps_courant = float(request.query_params.get("temps_s", "0"))
+    except (TypeError, ValueError):
+        return Response(
+            {"detail": "Le paramètre temps_s doit être un nombre positif."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not math.isfinite(temps_courant) or temps_courant < 0:
+        return Response(
+            {"detail": "Le paramètre temps_s doit être un nombre positif."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    debut_fenetre = max(0, temps_courant - 60)
+    echantillons = list(
+        EchantillonTrafic.objects.filter(
+            video=video,
+            temps_s__gte=debut_fenetre,
+            temps_s__lte=temps_courant,
+        ).values(
+            "temps_s",
+            "vehicules_visibles",
+            "vitesse_moyenne_kmh",
+            "densite_vehicules_km",
+            "duree_ralenti_s",
+        )
+    )
+    dernier = echantillons[-1] if echantillons else None
+    calibration_configuree = (
+        video.camera.distance_zone_m is not None
+        and video.camera.distance_zone_m > 0
+        and video.camera.zone_y1 != video.camera.zone_y2
+    )
+    vitesses = [
+        echantillon["vitesse_moyenne_kmh"]
+        for echantillon in echantillons
+        if echantillon["vitesse_moyenne_kmh"] is not None
+    ]
+
+    return Response({
+        "calibration_configuree": calibration_configuree,
+        "seuil_ralenti_kmh": 10,
+        "echantillons": echantillons,
+        "vitesse_moyenne_kmh": sum(vitesses) / len(vitesses) if vitesses else None,
+        "densite_vehicules_km": (
+            dernier["densite_vehicules_km"] if dernier else None
+        ),
+        "duree_ralenti_s": dernier["duree_ralenti_s"] if dernier else None,
+    })
 
 @api_view(["GET"])
 @permission_classes([permissions.AllowAny])

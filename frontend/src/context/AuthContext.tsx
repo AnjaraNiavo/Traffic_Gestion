@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import api, { setTokenListener } from '../api/api'
-import { User } from '../types'
+import { ProfileUpdate, User } from '../types'
 
 interface AuthContextType {
   token: string | null
@@ -8,6 +8,7 @@ interface AuthContextType {
   loading: boolean
   isAuthenticated: boolean
   setAuth: (access: string, refresh: string, userData: User) => void
+  updateProfile: (profile: ProfileUpdate) => Promise<User>
   login: (username: string, password?: string) => Promise<any>
   logout: () => void
   refreshAccessToken: () => Promise<boolean>
@@ -111,6 +112,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(false)
   }
 
+  const updateProfile = async (profile: ProfileUpdate): Promise<User> => {
+    const { data } = await api.patch('/auth/moi/', profile)
+    setUser(data)
+    return data
+  }
+
   const logout = useCallback(() => {
     clearSession()
     window.location.href = '/connexion'
@@ -136,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user,
     loading,
     setAuth,
+    updateProfile,
     login,
     logout,
     refreshAccessToken,

@@ -81,37 +81,37 @@ export default function Inscription() {
 
   return (
     <div className="auth-map-bg flex min-h-screen items-center justify-center bg-[var(--app-bg)] px-4 py-8">
-      <div className="carte-p w-full max-w-sm p-6">
+      <div className="carte-p w-full max-w-lg p-8 sm:p-10">
         <div className="flex flex-col items-center justify-center mb-8">
-          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-            <Compass className="h-6 w-6" />
+          <div className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--text-primary)]">
+            <Compass className="h-7 w-7" />
             Traffic_Gestion
           </div>
-          <h1 className="mb-2 text-2xl font-bold tracking-tight">Créer un compte</h1>
-          <p className="text-sm text-[var(--text-secondary)]">Inscrivez-vous pour accéder au tableau de bord.</p>
+          <h1 className="mb-2 text-3xl font-bold tracking-tight">Créer un compte</h1>
+          <p className="text-base text-center text-[var(--text-secondary)]">Inscrivez-vous pour accéder au tableau de bord.</p>
         </div>
 
         {error && (
-          <div className="mb-6 rounded-md border border-[var(--status-error)]/30 bg-[var(--status-error)]/10 px-4 py-3 text-sm text-[var(--status-error)]/90 flex items-start gap-3">
+          <div className="mb-6 rounded-md border border-[var(--status-error)]/30 bg-[var(--status-error)]/10 px-4 py-3 text-base text-[var(--status-error)]/90 flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {success && (
-          <div className="mb-6 rounded-md border border-[var(--status-success)]/30 bg-[var(--status-success)]/10 px-4 py-3 text-sm text-[var(--status-success)]/90 flex items-start gap-3">
+          <div className="mb-6 rounded-md border border-[var(--status-success)]/30 bg-[var(--status-success)]/10 px-4 py-3 text-base text-[var(--status-success)]/90 flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
             <span>{success}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label htmlFor="nom" className="etiquette">
+            <label htmlFor="nom" className="etiquette text-base">
               Nom complet
             </label>
             <div className="relative">
-              <User className="absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]" />
+              <User className="absolute left-3 top-3.5 h-5 w-5 text-[var(--text-muted)]" />
               <input
                 id="nom"
                 type="text"
@@ -119,18 +119,18 @@ export default function Inscription() {
                 value={form.nom}
                 onChange={handleChange}
                 required
-                className="champ pl-10"
+                className="champ !h-12 pl-12 text-base"
                 placeholder="ex: Jean Dupont"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="email" className="etiquette">
+            <label htmlFor="email" className="etiquette text-base">
               Adresse e-mail
             </label>
             <div className="relative">
-              <Mail className="absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]" />
+              <Mail className="absolute left-3 top-3.5 h-5 w-5 text-[var(--text-muted)]" />
               <input
                 id="email"
                 type="email"
@@ -138,18 +138,18 @@ export default function Inscription() {
                 value={form.email}
                 onChange={handleChange}
                 required
-                className="champ pl-10"
+                className="champ !h-12 pl-12 text-base"
                 placeholder="ex: utilisateur@exemple.com"
               />
             </div>
           </div>
 
           <div className="relative">
-            <label htmlFor="password" className="etiquette">
+            <label htmlFor="password" className="etiquette text-base">
               Mot de passe
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]" />
+              <Lock className="absolute left-3 top-3.5 h-5 w-5 text-[var(--text-muted)]" />
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
@@ -157,7 +157,7 @@ export default function Inscription() {
                 value={form.password}
                 onChange={handleChange}
                 required
-                className="champ pl-10 pr-11"
+                className="champ !h-12 pl-12 pr-12 text-base"
                 placeholder="••••••••"
               />
               <button
@@ -166,7 +166,7 @@ export default function Inscription() {
                 title="Afficher/Masquer le mot de passe"
                 onClick={() => setShowPassword(!showPassword)}
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </div>
 
@@ -202,11 +202,11 @@ export default function Inscription() {
           </div>
 
           <div className="relative">
-            <label htmlFor="confirmPassword" className="etiquette">
+            <label htmlFor="confirmPassword" className="etiquette text-base">
               Confirmer le mot de passe
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]" />
+              <Lock className="absolute left-3 top-3.5 h-5 w-5 text-[var(--text-muted)]" />
               <input
                 id="confirmPassword"
                 type={showConfirmPassword ? 'text' : 'password'}
@@ -214,7 +214,7 @@ export default function Inscription() {
                 value={form.confirmPassword}
                 onChange={handleChange}
                 required
-                className="champ pl-10 pr-11"
+                className="champ !h-12 pl-12 pr-12 text-base"
                 placeholder="••••••••"
               />
               <button
@@ -223,7 +223,7 @@ export default function Inscription() {
                 title="Afficher/Masquer"
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
               >
-                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </div>
           </div>
@@ -236,7 +236,7 @@ export default function Inscription() {
               onChange={(e) => setTermsAccepted(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-[var(--border)] bg-[var(--app-bg)] text-[var(--accent)] focus:ring-[var(--accent)] focus:ring-offset-[var(--app-bg)]"
             />
-            <label htmlFor="terms" className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            <label htmlFor="terms" className="text-base text-[var(--text-secondary)] leading-relaxed">
               J'accepte les <a href="#" className="text-[var(--accent)] hover:text-[var(--accent)] underline">conditions d'utilisation</a>
             </label>
           </div>
@@ -244,11 +244,11 @@ export default function Inscription() {
           <button
             type="submit"
             disabled={loading || !termsAccepted}
-            className="btn-primaire w-full disabled:cursor-not-allowed disabled:opacity-60 disabled:bg-[var(--border)]"
+            className="btn-primaire !h-12 w-full text-base disabled:cursor-not-allowed disabled:opacity-60 disabled:bg-[var(--border)]"
           >
             {loading ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                <Loader2 className="h-5 w-5 animate-spin mr-2" />
                 Création en cours…
               </>
             ) : (
@@ -257,7 +257,7 @@ export default function Inscription() {
           </button>
         </form>
 
-        <p className="mt-8 text-center text-sm text-[var(--text-secondary)]">
+        <p className="mt-8 text-center text-base text-[var(--text-secondary)]">
           Déjà un compte ?{' '}
           <Link to="/connexion" className="text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors font-medium">
             Connectez-vous
