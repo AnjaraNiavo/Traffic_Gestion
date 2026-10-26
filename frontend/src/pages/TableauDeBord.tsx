@@ -6,7 +6,8 @@ import {
   Compass, BarChart3, BarChart2, History, Menu, X, RefreshCw,
   Loader2, Map, MapPin, Layers, TrendingUp, Activity, Gauge,
   Calendar, Clock, AlertTriangle, CheckCircle, Download, ExternalLink,
-  Wifi, WifiOff, Search, Filter, LogOut, Play, ChevronDown, Settings, Save
+  Wifi, WifiOff, Search, Filter, LogOut, Play, ChevronDown, Settings, Save,
+  Send, MessageCircle
 } from 'lucide-react'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -19,6 +20,7 @@ import {
 
 type TrafficLevel = 'fluide' | 'dense' | 'congestionne' | 'inconnu'
 type PassageLecture = Pick<Passage, 'temps_s' | 'type' | 'sens'>
+type MessageAssistant = { role: 'assistant' | 'user'; content: string }
 
 const COULEURS_TYPES_VEHICULES: Record<string, string> = {
   voiture: '#38BDF8',
@@ -26,6 +28,16 @@ const COULEURS_TYPES_VEHICULES: Record<string, string> = {
   bus: '#FBBF24',
   camion: '#A78BFA',
 }
+
+const obtenirEtatDensite = (densite: number) => (
+  densite >= 900
+    ? { label: 'Très dense', couleur: '#EF4444' }
+    : densite >= 600
+      ? { label: 'Dense', couleur: '#F97316' }
+      : densite >= 300
+        ? { label: 'Modéré', couleur: '#EAB308' }
+        : { label: 'Fluide', couleur: '#22C55E' }
+)
 
 export default function TableauDeBord() {
   const { isAuthenticated, user, logout, updateProfile } = useAuth()
@@ -57,6 +69,11 @@ export default function TableauDeBord() {
   const [analyseCongestion, setAnalyseCongestion] = useState<AnalyseCongestion | null>(null)
   const [graphiqueEmbouteillageErreur, setGraphiqueEmbouteillageErreur] = useState<string | null>(null)
   const [djangoOnline, setDjangoOnline] = useState<boolean | null>(null)
+  const [assistantQuestion, setAssistantQuestion] = useState('')
+  const [assistantMessages, setAssistantMessages] = useState<MessageAssistant[]>([
+    { role: 'assistant', content: 'Bonjour ! Je peux résumer le trafic de la caméra analysée à partir des mesures affichées ici.' },
+  ])
+  const [assistantOuvert, setAssistantOuvert] = useState(false)
 
   useEffect(() => {
     if (!profileMenuOpen) return
@@ -250,6 +267,17 @@ export default function TableauDeBord() {
     }
   }, [videoAnalysee?.id, Math.floor(tempsLecture)])
 
+  useEffect(() => {
+    setAssistantMessages([
+      {
+        role: 'assistant',
+        content: videoAnalysee
+          ? `Je réponds à partir des mesures de ${videoAnalysee.camera_nom || 'la caméra analysée'} uniquement.`
+          : 'Aucune vidéo analysée n’est actuellement disponible. Je vous signalerai les mesures manquantes.',
+      },
+    ])
+  }, [videoAnalysee?.id])
+
   const passagesCourants = tempsLecture > 0
     ? passagesVideo.filter((passage) => passage.temps_s <= tempsLecture)
     : []
@@ -333,15 +361,123 @@ export default function TableauDeBord() {
     return `${minutes} min ${String(secondes).padStart(2, '0')} s`
   }
   const densiteActuelle = analyseCongestion?.densite_vehicules_km
-  const indicateurDensite = densiteActuelle == null
-    ? null
-    : densiteActuelle >= 900
-      ? { label: 'Très dense', couleur: '#EF4444' }
-      : densiteActuelle >= 600
-        ? { label: 'Dense', couleur: '#F97316' }
-        : densiteActuelle >= 300
-          ? { label: 'Modéré', couleur: '#EAB308' }
-          : { label: 'Fluide', couleur: '#22C55E' }
+  const indicateurDensite = densiteActuelle == null ? null : obtenirEtatDensite(densiteActuelle)
+  const genererReponseAssistant = (question: string) => {
+    const q = question.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+    if (!videoAnalysee) {
+      return 'Aucune vidéo terminée n’est disponible. Lancez ou terminez une analyse pour que je puisse répondre à partir de mesures réelles.'
+    }
+    if (!analyseCongestion) {
+      return 'Les mesures de cette vidéo ne sont pas encore chargées. Réessayez dans un instant.'
+    }
+
+    const nomCamera = videoAnalysee.camera_nom || 'la caméra analysée'
+    const instant = formatDuree(tempsLecture)
+    const calibration = analyseCongestion.calibration_configuree
+    const densite = analyseCongestion.densite_vehicules_km
+    const vitesse = analyseCongestion.vitesse_moyenne_kmh
+    const ralenti = analyseCongestion.duree_ralenti_s
+    const valeurIndisponible = (mesure: string) => calibration
+      ? `${mesure} indisponible : aucun échantillon ne la fournit à cet instant.`
+      : `${mesure} indisponible : la caméra n’est pas calibrée.`
+    const sujetsZones = /\b(zone|zones|quartier|quartiers|ville|carte|secteur|secteurs)\b/.test(q)
+    const demandeTendance = /\bevol|tendance|ameli|degrad|augmente|diminue|recent/.test(q)
+    const demandeCalibration = /\bcalibr|disponib|indisponib/.test(q)
+    const demandeDensite = /\bdensite|vehicules?\s*(par|\/)\s*km/.test(q)
+    const demandeVitesse = /\bvitesse|km\s*\/?\s*h|kmh/.test(q)
+    const demandeRalenti = /\bralenti|ralentissement/.test(q)
+    const demandeNiveau = /\bniveau|etat|categorie|fluide|modere|dense|congestion/.test(q)
+    const demandeResume = /\bresume|situation|global|trafic|congestion/.test(q)
+
+    if (sujetsZones) {
+      return `Je n’ai pas de données géographiques par zone ou quartier. Je peux seulement décrire ${nomCamera} (vidéo au temps ${instant}) ; je ne peux donc pas localiser la congestion sur la carte de la ville.`
+    }
+    if (demandeCalibration) {
+      return calibration
+        ? `La caméra ${nomCamera} est calibrée. Les mesures physiques ne sont toutefois affichées que lorsqu’un échantillon correspondant est disponible.`
+        : `La caméra ${nomCamera} n’est pas calibrée. La vitesse en km/h et la densité en véhicules/km ne sont donc pas fiables ou disponibles. Configurez les limites de zone et leur distance réelle dans Django Admin, puis relancez l’analyse.`
+    }
+    if (demandeTendance) {
+      const densites = analyseCongestion.echantillons
+        .map((echantillon) => echantillon.densite_vehicules_km)
+        .filter((valeur): valeur is number => valeur != null)
+      if (densites.length >= 2) {
+        const debut = densites[0]
+        const fin = densites[densites.length - 1]
+        const variation = fin - debut
+        const tolerance = Math.max(Math.abs(debut) * 0.05, 1)
+        const evolution = variation > tolerance
+          ? 'La densité augmente : la circulation se dégrade.'
+          : variation < -tolerance
+            ? 'La densité diminue : la circulation s’améliore.'
+            : 'La densité reste globalement stable.'
+        return `${evolution} Elle est passée de ${debut.toFixed(1)} à ${fin.toFixed(1)} véh./km sur les échantillons disponibles des 60 dernières secondes de la vidéo.`
+      }
+      const vitesses = analyseCongestion.echantillons
+        .map((echantillon) => echantillon.vitesse_moyenne_kmh)
+        .filter((valeur): valeur is number => valeur != null)
+      if (vitesses.length >= 2) {
+        const debut = vitesses[0]
+        const fin = vitesses[vitesses.length - 1]
+        const variation = fin - debut
+        const tolerance = Math.max(Math.abs(debut) * 0.05, 1)
+        const evolution = variation > tolerance
+          ? 'La vitesse augmente : la circulation semble s’améliorer.'
+          : variation < -tolerance
+            ? 'La vitesse baisse : la circulation semble se dégrader.'
+            : 'La vitesse reste globalement stable.'
+        return `${evolution} Elle est passée de ${debut.toFixed(1)} à ${fin.toFixed(1)} km/h sur les échantillons disponibles des 60 dernières secondes de la vidéo.`
+      }
+      return calibration
+        ? 'Je ne peux pas encore déterminer une évolution : il faut au moins deux échantillons mesurés dans la fenêtre récente.'
+        : 'Je ne peux pas déterminer l’évolution, car la caméra n’est pas calibrée et les mesures physiques ne sont pas disponibles.'
+    }
+
+    const reponses: string[] = []
+    if (demandeDensite || demandeNiveau) {
+      if (densite == null) {
+        reponses.push(valeurIndisponible('La densité'))
+      } else {
+        const niveau = obtenirEtatDensite(densite).label
+        reponses.push(`À ${instant}, la densité est de ${densite.toFixed(1)} véh./km : niveau ${niveau.toLowerCase()} (seuils configurés : 300, 600 et 900 véh./km).`)
+      }
+    }
+    if (demandeVitesse) {
+      reponses.push(vitesse == null
+        ? valeurIndisponible('La vitesse moyenne')
+        : `La vitesse moyenne sur la fenêtre analysée est de ${vitesse.toFixed(1)} km/h.`)
+    }
+    if (demandeRalenti) {
+      reponses.push(ralenti == null
+        ? valeurIndisponible('La durée de ralentissement')
+        : `La durée de ralentissement enregistrée est de ${formatDureeRalenti(ralenti)}.`)
+    }
+    if (demandeResume || reponses.length === 0) {
+      const resume = [`Pour ${nomCamera}, au temps ${instant} de la vidéo :`]
+      resume.push(densite == null
+        ? valeurIndisponible('La densité')
+        : `densité ${densite.toFixed(1)} véh./km (${obtenirEtatDensite(densite).label.toLowerCase()}).`)
+      resume.push(vitesse == null
+        ? valeurIndisponible('La vitesse moyenne')
+        : `vitesse moyenne ${vitesse.toFixed(1)} km/h.`)
+      resume.push(ralenti == null
+        ? valeurIndisponible('La durée de ralentissement')
+        : `ralentissement ${formatDureeRalenti(ralenti)}.`)
+      if (!calibration) resume.push('La caméra n’est pas calibrée ; les mesures physiques nécessitent une calibration.')
+      return resume.join(' ')
+    }
+    return reponses.join(' ')
+  }
+  const envoyerQuestionAssistant = (question: string) => {
+    const questionNettoyee = question.trim()
+    if (!questionNettoyee) return
+    setAssistantMessages((messages) => [
+      ...messages,
+      { role: 'user', content: questionNettoyee },
+      { role: 'assistant', content: genererReponseAssistant(questionNettoyee) },
+    ])
+    setAssistantQuestion('')
+  }
   const statutAnalyse = videoRecente?.statut || 'en_attente'
   const initialsUtilisateur = user?.username.slice(0, 2).toUpperCase() || ''
 
@@ -776,6 +912,76 @@ export default function TableauDeBord() {
           </section>
         </div>
       </main>
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-3 sm:bottom-6 sm:right-6">
+        {assistantOuvert && (
+          <section
+            id="assistant-trafic-panel"
+            aria-label="Conversation avec l’assistant trafic"
+            className="flex h-[min(34rem,calc(100vh-7rem))] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-xl bg-black/65 shadow-2xl backdrop-blur-lg"
+          >
+            <div
+              role="log"
+              aria-label="Messages de la conversation"
+              aria-live="polite"
+              className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-transparent p-5"
+            >
+              {assistantMessages.map((message, index) => (
+                <div
+                  key={`${index}-${message.role}`}
+                  className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  <p className={`max-w-[88%] whitespace-pre-wrap px-2 py-2 text-sm leading-relaxed ${
+                    message.role === 'user'
+                      ? 'text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}>
+                    {message.content}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                envoyerQuestionAssistant(assistantQuestion)
+              }}
+              className="flex gap-2 p-3"
+            >
+              <label htmlFor="assistant-trafic-question" className="sr-only">Votre question sur le trafic</label>
+              <input
+                id="assistant-trafic-question"
+                type="text"
+                maxLength={300}
+                value={assistantQuestion}
+                onChange={(event) => setAssistantQuestion(event.target.value)}
+                placeholder="Posez une question…"
+                className="h-9 min-w-0 flex-1 rounded-md border-0 bg-white/10 px-3 text-sm text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+              />
+              <button
+                type="submit"
+                aria-label="Envoyer la question"
+                disabled={!assistantQuestion.trim()}
+                className="flex h-9 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </form>
+          </section>
+        )}
+        <button
+          type="button"
+          aria-label={assistantOuvert ? 'Fermer l’assistant trafic' : 'Ouvrir l’assistant trafic'}
+          aria-expanded={assistantOuvert}
+          aria-controls="assistant-trafic-panel"
+          onClick={() => setAssistantOuvert((ouvert) => !ouvert)}
+          className="flex h-14 w-14 items-center justify-center rounded-full bg-black/70 text-sky-300 shadow-xl backdrop-blur-lg transition-transform hover:scale-105 hover:text-sky-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+        >
+          {assistantOuvert
+            ? <X className="h-6 w-6" aria-hidden="true" />
+            : <MessageCircle className="h-6 w-6" aria-hidden="true" />}
+        </button>
+      </div>
       {profileDialogOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
           <section
