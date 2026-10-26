@@ -13,6 +13,7 @@ export default function Navbar() {
 
   const surLanding = location.pathname === '/'
   const surDashboard = location.pathname === '/tableau-de-bord'
+  const surAuthentification = location.pathname === '/connexion' || location.pathname === '/inscription'
 
 
 
@@ -23,50 +24,41 @@ export default function Navbar() {
 
   return (
     <>
-      <nav className="sticky top-0 z-50 border-b border-[#303030] bg-[#101010]/80 backdrop-blur-md">
+      <nav className={`${surDashboard || surAuthentification ? 'hidden' : 'sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--app-bg)]'}`}>
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex h-16 items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Link to="/" className="text-lg font-bold tracking-tight text-[#8B7CFF]">
-                TrafficGestion
+          <div className="grid min-h-14 grid-cols-2 items-center gap-y-2 py-2 md:grid-cols-3">
+            <div className="flex items-center">
+              <Link to="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+                <Compass className="h-4 w-4 text-[var(--accent)]" />
+                Traffic_Gestion
               </Link>
-
             </div>
 
-            {isAuthenticated && !surLanding && (
-              <div className="hidden items-center gap-6 md:flex">
-                {navItems.map((item) => {
-                  const active = location.pathname === item.href
-                  return (
-                    <Link
-                      key={item.href}
-                      to={item.href}
-                      className={`text-sm font-medium transition-colors ${
-                        active ? 'text-[#F5F5F5]' : 'text-[#A1A1AA] hover:text-[#F5F5F5]'
-                      }`}
-                    >
-                      {item.label}
-                    </Link>
-                  )
-                })}
+            {surLanding && (
+              <div className="col-span-2 flex items-center justify-center gap-5 text-xs text-[var(--text-secondary)] md:col-span-1 md:gap-6">
+                <a href="#accueil" className="transition-colors hover:text-[var(--text-primary)]">Accueil</a>
+                <a href="#fonctionnalites" className="transition-colors hover:text-[var(--text-primary)]">Fonctionnalités</a>
+                <a href="#comment-ca-marche" className="transition-colors hover:text-[var(--text-primary)]">Comment ça marche</a>
               </div>
             )}
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center justify-end gap-3">
               {isAuthenticated ? (
                 <>
-                 
-                  <button onClick={logout} className="btn-secondaire !px-4 !py-2 text-xs">
-                    {surLanding ? 'Se connecter' : 'Se déconnecter'}
+                  <Link to="/tableau-de-bord" className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                    Tableau de bord
+                  </Link>
+                  <button onClick={logout} className="btn-secondaire !h-8 !px-2 text-xs">
+                    Se déconnecter
                   </button>
                 </>
               ) : (
                 <>
-                  <Link to="/connexion" className="btn-ghost !px-5 !py-2 text-xs">
-                    Connexion
+                  <Link to="/connexion" className="text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]">
+                    Se connecter
                   </Link>
-                  <Link to="/inscription" className="btn-primaire !px-5 !py-2 text-xs">
-                    Créer un compte
+                  <Link to="/inscription" className="btn-primaire !h-8 !px-3 text-xs">
+                    Commencer
                   </Link>
                 </>
               )}

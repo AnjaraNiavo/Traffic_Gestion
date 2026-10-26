@@ -18,9 +18,39 @@ Application web moderne de comptage automatique de véhicules et d'analyse de tr
 
 ## Démarrage rapide
 
+L'application utilise un serveur Django pour l'API et les vidéos. Il faut lancer
+les deux serveurs dans deux terminaux distincts.
+
+### 1. Démarrer Django
+
+Depuis la racine du dépôt, créez l'environnement Python et installez les
+dépendances si nécessaire :
+
+```powershell
+py -m venv env
+.\env\Scripts\python.exe -m pip install -r backend\requirements.txt
+```
+
+Puis démarrez l'API :
+
+```powershell
+.\env\Scripts\python.exe backend\manage.py migrate
+.\env\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
+```
+
+Gardez ce terminal ouvert. Vérifiez que `http://127.0.0.1:8000/api/sante/`
+renvoie `{"ok":true,"service":"django"}` avant de démarrer le frontend.
+
+### 2. Démarrer Vite
+
+Dans un second terminal :
+
 ```bash
+cd frontend
 npm install
 npm run dev
 ```
 
-L'application démarre sur le port 3000 (`http://localhost:3000`).
+L'application démarre sur le port 3000 (`http://localhost:3000`). Vite relaie
+les requêtes `/api` vers Django sur `127.0.0.1:8000` ; si Django est arrêté, le
+proxy affiche `ECONNREFUSED`.

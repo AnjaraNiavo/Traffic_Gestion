@@ -2,21 +2,44 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --app-bg: #0A0A0A;
+  --surface: #141414;
+  --surface-raised: #1B1B1B;
+  --border: #262626;
+  --border-strong: #3A3A3A;
+  --text-primary: #FFFFFF;
+  --text-secondary: #A3A3A3;
+  --text-muted: #737373;
+  --accent: #F97316;
+  --accent-hover: #FB923C;
+  --status-success: #22C55E;
+  --status-warning: #F97316;
+  --status-error: #EF4444;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
+    font-size: 14px;
   }
 
   body {
     margin: 0;
-    background-color: #101010;
-    color: #F5F5F5;
+    background-color: var(--app-bg);
+    color: var(--text-primary);
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
+  :focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+  }
+
   ::selection {
-    background-color: rgba(139, 124, 255, 0.25);
+    background-color: color-mix(in srgb, var(--accent) 28%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -30,94 +53,158 @@
 }
 
 @layer components {
-  /* Carte premium : fond sombre, bordure fine, hover subtil */
-  .carte {
-    @apply rounded-2xl border border-[#303030] bg-[#1E1E1E]/80 backdrop-blur-xs transition-colors duration-300 hover:border-[#60A5FA]/40;
-  }
-
+  .carte,
   .carte-p {
-    @apply rounded-2xl border border-[#303030] bg-[#1E1E1E]/80 backdrop-blur-xs p-6 transition-colors duration-300 hover:border-[#60A5FA]/40;
+    @apply rounded-2xl border p-4 transition-colors duration-150;
+    border-color: var(--border);
+    background-color: var(--surface);
   }
 
-  /* Carte flottante semi-transparente pour le dashboard (sur la carte TAG-IP) */
+  .carte:hover,
+  .carte-p:hover {
+    border-color: var(--border-strong);
+    background-color: var(--surface-raised);
+  }
+
   .carte-flottante {
-    @apply rounded-2xl border border-[#303030] bg-[#171717]/70 backdrop-blur-md shadow-soft-lg transition-colors duration-300;
+    @apply rounded-2xl border p-4;
+    border-color: var(--border);
+    background-color: var(--surface);
   }
 
-  /* Bouton principal : accent violet + texte blanc */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-medium transition-all duration-300;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors duration-150;
   }
 
   .btn-primaire {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-medium transition-all duration-300 bg-[#8B7CFF] text-[#101010] hover:bg-[#7C6AEE] hover:shadow-[0_0_30px_rgba(139,124,255,0.4)];
+    @apply btn;
+    @apply bg-[var(--accent)] font-bold text-white;
   }
 
-  /* Bouton secondaire : contour fin + texte blanc */
+  .btn-primaire:hover {
+    background-color: var(--accent-hover);
+  }
+
   .btn-secondaire {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-medium transition-all duration-300 border border-[#303030] bg-transparent text-[#F5F5F5] hover:border-[#8B7CFF] hover:bg-[#8B7CFF]/10;
+    @apply btn;
+    background-color: transparent;
+    color: white;
   }
 
-  /* Bouton fantôme (subtil) */
+  .btn-secondaire:hover {
+    color: var(--accent-hover);
+  }
+
+  .btn-secondaire::after {
+    content: '→';
+    margin-left: 0.25rem;
+  }
+
+  .map-tiles-dark .leaflet-tile-pane {
+    filter: grayscale(1) invert(0.88) hue-rotate(180deg) brightness(0.78);
+  }
+
+  .leaflet-control-zoom a {
+    color: var(--text-primary) !important;
+    background-color: var(--surface) !important;
+    border-color: var(--border) !important;
+  }
+
+  .leaflet-control-zoom a:hover {
+    background-color: var(--surface-raised) !important;
+  }
+
+  .leaflet-control-attribution {
+    color: var(--text-secondary) !important;
+    background-color: rgba(20, 20, 20, 0.9) !important;
+  }
+
+  .leaflet-control-attribution a {
+    color: var(--accent-hover) !important;
+  }
+
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-medium transition-all duration-300 bg-transparent text-[#A1A1AA] hover:text-[#F5F5F5] hover:bg-[#1E1E1E];
+    @apply btn bg-transparent;
+    color: var(--text-secondary);
+  }
+
+  .btn-ghost:hover {
+    color: var(--text-primary);
+    background-color: var(--surface-raised);
   }
 
   .champ {
-    @apply w-full rounded-xl border border-[#303030] bg-[#101010]/60 px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#666666]/60 transition-colors focus:border-[#8B7CFF]/70 focus:outline-none focus:ring-1 focus:ring-[#8B7CFF]/40;
+    @apply h-9 w-full rounded-md border px-3 text-sm transition-colors duration-150 focus:outline-none;
+    border-color: var(--border);
+    background-color: var(--surface);
+    color: var(--text-primary);
+  }
+
+  .champ::placeholder {
+    color: var(--text-muted);
+  }
+
+  .champ:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .auth-map-bg {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+
+  .auth-map-bg::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: '';
+    opacity: 0.09;
+    pointer-events: none;
+    background-position: center;
+    background-size: cover;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 700'%3E%3Cg fill='none' stroke='%23F97316' stroke-width='2'%3E%3Cpath d='M-30 130 180 170 340 90 500 155 710 90 940 145M-20 500 200 430 380 520 570 410 760 480 930 390M150-30 190 160 130 330 210 720M650-30 600 180 700 340 630 720M390-20 430 180 350 360 440 720'/%3E%3C/g%3E%3C/svg%3E");
   }
 
   .etiquette {
-    @apply mb-2 block text-xs font-medium uppercase tracking-wider text-[#A1A1AA];
+    @apply mb-1.5 block text-xs font-medium;
+    color: var(--text-secondary);
   }
 
-  /* Pastille contour du hero */
   .pastille {
-    @apply inline-flex items-center gap-2 rounded-full border border-[#303030] px-4 py-1.5 text-xs font-medium tracking-wide text-[#A1A1AA] bg-[#171717];
+    @apply inline-flex items-center gap-2 rounded-md border px-2 py-1 text-xs font-medium;
+    border-color: var(--border);
+    color: var(--text-secondary);
+    background-color: var(--surface);
   }
 
-  /* Halo décoratif */
-  .halo-vert {
-    position: absolute;
-    border-radius: 9999px;
-    background: #101010;
-    box-shadow:
-      0 0 0 1px rgba(139, 124, 255, 0.2),
-      0 0 60px 6px rgba(139, 124, 255, 0.3),
-      0 0 160px 30px rgba(139, 124, 255, 0.15);
-  }
-
-  /* Grand arc décoratif */
-  .arc-vert {
-    position: absolute;
-    border-radius: 9999px;
-    border: 1px solid rgba(139, 124, 255, 0.25);
-    box-shadow:
-      0 0 40px 4px rgba(139, 124, 255, 0.25),
-      0 0 120px 20px rgba(139, 124, 255, 0.1),
-      inset 0 0 40px 4px rgba(139, 124, 255, 0.08);
-  }
-
-  /* Badge de statut */
   .badge {
-    @apply inline-flex items-center rounded-full px-3 py-1 text-xs font-medium;
+    @apply inline-flex items-center rounded-md px-2 py-1 text-xs font-medium;
   }
 
   .badge-fluide {
-    @apply badge bg-[#22C55E]/10 text-[#22C55E] border border-[#22C55E]/30;
+    @apply badge;
+    color: var(--status-success);
+    background-color: color-mix(in srgb, var(--status-success) 12%, transparent);
   }
 
   .badge-dense {
-    @apply badge bg-[#F59E0B]/10 text-[#F59E0B] border border-[#F59E0B]/30;
+    @apply badge;
+    color: var(--status-warning);
+    background-color: color-mix(in srgb, var(--status-warning) 12%, transparent);
   }
 
   .badge-congestionne {
-    @apply badge bg-[#EF4444]/10 text-[#EF4444] border border-[#EF4444]/30;
+    @apply badge;
+    color: var(--status-error);
+    background-color: color-mix(in srgb, var(--status-error) 12%, transparent);
   }
 
-  /* Skeleton loader */
   .skeleton {
-    @apply animate-pulse rounded-lg bg-[#171717] border border-[#303030];
+    @apply rounded-md border;
+    border-color: var(--border);
+    background-color: var(--surface-raised);
   }
 
   .skeleton-text {

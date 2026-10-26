@@ -3,7 +3,8 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.db.models import Count
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import api_view, permission_classes
@@ -117,6 +118,26 @@ def stream_media(request, variante):
     """Diffuse le flux vidéo réel depuis backend/DATA/."""
     nom_fichier = NOM_SOURCE if variante == "source" else NOM_ANNOTEE
     chemin = resoudre_media(nom_fichier)
+    return reponse_media(chemin, request)
+
+@api_view(["GET"])
+@permission_classes([permissions.IsAuthenticated])
+def passages_video(request, video_id):
+    video = get_object_or_404(
+        Video.objects.filter(
+            Q(camera__proprietaire=request.user) | Q(camera__proprietaire__isnull=True)
+        ),
+        pk=video_id,
+    )
+    passages = video.passages.order_by("temps_s").values("temps_s", "type", "sens")
+    return Response(list(passages))
+
+@api_view(["GET"])
+@permission_classes([permissions.AllowAny])
+def media_video(request, nom):
+    if nom not in {NOM_SOURCE, NOM_ANNOTEE}:
+        return Response({"detail": "Fichier vidéo non autorisé."}, status=status.HTTP_404_NOT_FOUND)
+    chemin = resoudre_media(nom)
     return reponse_media(chemin, request)
 
 @api_view(["GET"])

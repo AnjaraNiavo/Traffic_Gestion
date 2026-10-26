@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { checkDjangoHealth } from '../api/api'
+import { MapContainer, TileLayer, Circle, CircleMarker } from 'react-leaflet'
+import 'leaflet/dist/leaflet.css'
 import {
-  Compass, Video as VideoIcon, BarChart3, BarChart2, History, Menu, X, RefreshCw,
+  Compass, Video as VideoIcon, BarChart3, BarChart2, History, Menu, X, RefreshCw, LayoutDashboard,
   Loader2, Map, MapPin, Layers, TrendingUp, Activity, Gauge,
   Calendar, Clock, AlertTriangle, CheckCircle, Download, ExternalLink,
   Wifi, WifiOff, Search, Filter, LogOut, Play
@@ -13,10 +15,15 @@ import {
   CartesianGrid, ReferenceLine, PieChart, Pie, Cell, LineChart, Line
 } from 'recharts'
 import {
-  Camera, VideoItem, StatistiquesData, TypeCount, SensCount, JourStat
+  Camera, VideoItem, StatistiquesData, TypeCount, SensCount, JourStat, Passage
 } from '../types'
 
 type TrafficLevel = 'fluide' | 'dense' | 'congestionne' | 'inconnu'
+type PassageLecture = Pick<Passage, 'temps_s' | 'type' | 'sens'>
+
+// Modifier ces coordonnées pour placer la caméra sur le site déployé.
+const CAMERA_POSITION: [number, number] = [-18.8792, 47.5079]
+const SEUILS_CONGESTION = { fluide: 40, moderee: 80 }
 
 export default function TableauDeBord() {
   const { isAuthenticated, user, logout } = useAuth()
@@ -27,6 +34,12 @@ export default function TableauDeBord() {
   const [cameras, setCameras] = useState<Camera[]>([])
   const [stats, setStats] = useState<StatistiquesData | null>(null)
   const [videos, setVideos] = useState<VideoItem[]>([])
+  const [passagesVideo, setPassagesVideo] = useState<PassageLecture[]>([])
+  const [tempsLecture, setTempsLecture] = useState(0)
+  const [videoSourceIntrouvable, setVideoSourceIntrouvable] = useState(false)
+  const [videoAnalyseeIntrouvable, setVideoAnalyseeIntrouvable] = useState(false)
+  const videoSourceRef = useRef<HTMLVideoElement>(null)
+  const videoAnalyseeRef = useRef<HTMLVideoElement>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -41,12 +54,12 @@ export default function TableauDeBord() {
   const statutCouleur = (statut: string) => {
     switch (statut) {
       case 'analyse':
-      case 'en_cours': return 'bg-[#F59E0B]'
+      case 'en_cours': return 'bg-[var(--status-warning)]'
       case 'termine':
-      case 'terminee': return 'bg-[#22C55E]'
+      case 'terminee': return 'bg-[var(--status-success)]'
       case 'echec':
-      case 'erreur': return 'bg-[#EF4444]'
-      default: return 'bg-[#666666]'
+      case 'erreur': return 'bg-[var(--status-error)]'
+      default: return 'bg-[var(--text-muted)]'
     }
   }
 
@@ -103,6 +116,9 @@ export default function TableauDeBord() {
     }
     return labels[level]
   }
+
+  const videoAnalysee = videos.find((video) => video.statut === 'terminee')
+  const videoRecente = videos[0]
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -176,6 +192,52 @@ export default function TableauDeBord() {
     return () => window.clearTimeout(timer)
   }, [videos, loadData])
 
+  useEffect(() => {
+    setTempsLecture(0)
+    setPassagesVideo([])
+    setVideoSourceIntrouvable(false)
+    setVideoAnalyseeIntrouvable(false)
+    if (!videoAnalysee) return
+
+    let annule = false
+    api.get(`/videos/${videoAnalysee.id}/passages/`)
+      .then(({ data }) => {
+        if (!annule) setPassagesVideo(data)
+      })
+      .catch((error) => {
+        if (annule) return
+        console.error('Erreur lors du chargement des passages de la vidéo.', error)
+        setConnexionError("Impossible de charger les passages de la vidéo depuis Django.")
+      })
+
+    return () => {
+      annule = true
+    }
+  }, [videoAnalysee?.id])
+
+  const passagesCourants = tempsLecture > 0
+    ? passagesVideo.filter((passage) => passage.temps_s <= tempsLecture)
+    : []
+  const typesVehicules = ['voiture', 'moto', 'bus', 'camion']
+  const compteursParType = typesVehicules.map((type) => ({
+    type,
+    nombre: passagesCourants.filter((passage) => passage.type === type).length,
+  }))
+  const passagesDernieresSecondes = passagesVideo.filter(
+    (passage) => passage.temps_s <= tempsLecture && passage.temps_s > Math.max(0, tempsLecture - 30),
+  ).length
+  const debitVehiculesMinute = tempsLecture > 0 ? passagesDernieresSecondes * 2 : 0
+  const niveauCongestion = debitVehiculesMinute > SEUILS_CONGESTION.moderee
+    ? 'congestionne'
+    : debitVehiculesMinute >= SEUILS_CONGESTION.fluide
+      ? 'dense'
+      : 'fluide'
+  const couleurCongestion = niveauCongestion === 'congestionne'
+    ? 'var(--status-error)'
+    : niveauCongestion === 'dense'
+      ? 'var(--status-warning)'
+      : 'var(--status-success)'
+
   const handleJoursChange = (val: string) => {
     setJours(val)
   }
@@ -186,775 +248,264 @@ export default function TableauDeBord() {
   ]
 
 
+  const statutAnalyse = videoRecente?.statut || 'en_attente'
+  const dateActuelle = new Date()
+  const initialsUtilisateur = user?.username.slice(0, 2).toUpperCase() || ''
+
   return (
-    <div className="min-h-screen bg-[#101010] text-[#F5F5F5] overflow-hidden">
-      {/* ── Sidebar ── */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-[#303030] bg-[#151515] transition-transform duration-300 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
-      >
-        <div className="flex h-14 items-center justify-between px-4">
-          <div className="flex items-center gap-2">
-            <Compass className="h-5 w-5 text-[#8B7CFF]" />
-            <span className="font-bold">Traffic_Gestion</span>
-          </div>
-          <button
-            className="lg:hidden rounded p-1 text-[#666666] hover:text-[#F5F5F5]"
-            onClick={() => setSidebarOpen(false)}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <nav className="flex-1 space-y-1 p-2">
-          {navItems.map((item) => {
-            const Icon = item.icon
-            const active = activeSection === item.key
-            return (
-              <button
-                key={item.key}
-                onClick={() => setActiveSection(item.key as typeof activeSection)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
-                  active
-                    ? 'bg-[#8B7CFF]/10 text-[#8B7CFF] border border-[#8B7CFF]/30'
-                    : 'text-[#A1A1AA] hover:bg-[#303030]/50 hover:text-[#F5F5F5]'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </button>
-            )
-          })}
-        </nav>
-
-        <div className="border-t border-[#303030] p-3">
-          <button
-            onClick={() => logout()}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#EF4444] hover:bg-[#EF4444]/10 transition-all"
-          >
-            <LogOut className="h-4 w-4" />
-            Déconnexion
-          </button>
-        </div>
+    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--text-primary)]">
+      <aside className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-3 lg:inset-y-0 lg:left-0 lg:w-14 lg:flex-col lg:justify-start lg:border-b-0 lg:border-r lg:px-0 lg:py-3">
+        <button
+          type="button"
+          aria-label="Tableau de bord"
+          onClick={() => setActiveSection('carte')}
+          className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--accent)] text-white"
+        >
+          <LayoutDashboard className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Déconnexion"
+          onClick={() => logout()}
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-raised)] hover:text-white lg:mt-auto"
+        >
+          <LogOut className="h-5 w-5" />
+        </button>
       </aside>
 
-      {/* ── Main Content ── */}
-      <div className="lg:pl-[220px]">
+      <main className="pt-14 lg:pl-14 lg:pt-0">
+        <header className="flex min-h-16 flex-col justify-between gap-3 border-b border-[var(--border)] bg-[var(--app-bg)] px-4 py-3 sm:flex-row sm:items-center lg:px-6">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold">Tableau de bord</h1>
+            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
+              <span className={`h-2 w-2 rounded-full ${statutCouleur(statutAnalyse)}`} />
+              {statutLabel(statutAnalyse)}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
+            <label className="flex items-center gap-2">
+              <span>Période</span>
+              <select
+                value={jours}
+                onChange={(event) => handleJoursChange(event.target.value)}
+                className="champ h-8 w-36"
+              >
+                <option value="1">Dernier jour</option>
+                <option value="7">7 derniers jours</option>
+                <option value="30">30 derniers jours</option>
+                <option value="90">90 derniers jours</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              disabled={loading}
+              className="btn-secondaire !h-8 !px-2 text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Actualiser
+            </button>
+            <button
+              type="button"
+              onClick={() => void relancerAnalyse()}
+              disabled={refreshing}
+              className="btn-secondaire !h-8 !px-2 text-xs"
+            >
+              {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              {refreshing ? 'Relance…' : "Relancer l'analyse"}
+            </button>
+            <div className="text-right">
+              <p className="font-mono tabular-nums text-[var(--text-primary)]">{dateActuelle.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</p>
+              <p>{dateActuelle.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+            </div>
+            {user && (
+              <div className="flex items-center gap-2 border-l border-[var(--border)] pl-4">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-raised)] font-mono text-xs text-[var(--accent)]">{initialsUtilisateur}</span>
+                <span className="max-w-40 truncate text-[var(--text-primary)]">{user.username}</span>
+              </div>
+            )}
+          </div>
+        </header>
+
         {connexionError && (
-          <div className="sticky top-0 z-20 mx-4 mt-4 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#EF4444]/90 flex items-center gap-3">
+          <div className="mx-4 mt-4 flex items-center gap-2 rounded-lg border border-[var(--status-error)]/30 bg-[var(--status-error)]/10 px-3 py-2 text-sm text-[var(--status-error)] lg:mx-6">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{connexionError}</span>
           </div>
         )}
 
-
-        {activeSection === 'carte' && (
-          <section className="relative h-[calc(100vh-56px)] w-full">
-            <div
-              className="absolute inset-0 touch-none"
-              onWheel={(e) => e.preventDefault()}
-              onTouchMove={(e) => e.preventDefault()}
-            >
-              <iframe
-                src="https://traffic.tag-ip.com/"
-                title="Carte TAG-IP - Gestion du trafic en temps réel"
-                className="h-full w-full border-0"
-                loading="eager"
-                referrerPolicy="no-referrer-when-downgrade"
-                onLoad={() => setMapLoaded(true)}
-              />
-            </div>
-
-            {!mapLoaded && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#101010]/95 backdrop-blur-sm">
-                <div className="flex items-center gap-3">
-                  <Loader2 className="h-5 w-5 animate-spin text-[#8B7CFF]" />
-                  <span className="text-sm">Chargement de la carte</span>
-                </div>
-              </div>
-            )}
-
-            {/* Scroll-lock indicator */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[5] flex items-center gap-1.5 rounded-full bg-[#1A1A1A] px-3 py-1.5 text-xs text-[#666666] border border-[#303030]">
-              <MapPin className="h-3 w-3" />
-              <span>Zoom et centre fixes</span>
-            </div>
-
-            {/* Floating panel — Traffic overlay (top-left) */}
-            <div className="absolute top-4 left-4 z-[5] carte-p w-64 p-4 pointer-events-auto">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold">Niveau de trafic</h3>
-                <Gauge className="h-4 w-4 text-[#666666]" />
-              </div>
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`h-3 w-3 rounded-full ${
-                      getTrafficLevel(stats) === 'fluide'
-                        ? 'bg-[#22C55E]'
-                        : getTrafficLevel(stats) === 'dense'
-                          ? 'bg-[#F59E0B]'
-                          : getTrafficLevel(stats) === 'congestionne'
-                            ? 'bg-[#EF4444]'
-                            : 'bg-[#666666]'
-                    }`}
-                  />
-                  <span className="text-sm font-medium">
-                    {trafficLevelLabel(getTrafficLevel(stats))}
-                  </span>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-[#666666]">Congestion</span>
-                    <span className="text-xs font-medium text-[#F5F5F5]">
-                    {getCongestionPercentage(stats)}%
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-[#303030] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#8B7CFF] transition-all duration-300"
-                      style={{ width: `${getCongestionPercentage(stats)}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#303030]">
-                  <div>
-                    <p className="text-xs text-[#666666]">Aujourd'hui</p>
-                    <p className="text-lg font-bold text-[#F5F5F5]">{stats?.aujourd_hui ?? 0}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-[#666666]">Total</p>
-                    <p className="text-lg font-bold text-[#F5F5F5]">{stats?.total ?? 0}</p>
-                  </div>
-                </div>
-
-
-                {stats?.par_type && stats.par_type.length > 0 && (
-                  <div className="pt-2 border-t border-[#303030]">
-                    <p className="text-xs text-[#666666] mb-1.5">Par type</p>
-                    <div className="space-y-1">
-                      {(stats.par_type as TypeCount[]).slice(0, 4).map((t) => (
-                        <div key={t.type} className="flex items-center justify-between">
-                          <span className="text-xs text-[#A1A1AA]">{t.type}</span>
-                          <span className="text-xs font-medium text-[#F5F5F5]">{t.nombre}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Floating panel — Controls (top-right) */}
-            <div className="absolute top-4 right-4 z-[5] carte-p w-56 p-4 pointer-events-auto">
-              <h3 className="text-sm font-semibold mb-3">Contrôles carte</h3>
-             
-              <div className="space-y-3">
-                <div>
-                  <label className="etiquette">Période</label>
-                  <select
-                    value={jours}
-                    onChange={(e) => handleJoursChange(e.target.value)}
-                    className="champ"
-                  >
-                    <option value="1">Dernier jour</option>
-                    <option value="7">7 derniers jours</option>
-                    <option value="30">30 derniers jours</option>
-                    <option value="90">90 derniers jours</option>
-                  </select>
-                </div>
-                <button
-                  onClick={relancerAnalyse}
-                  disabled={refreshing}
-                  className="btn-secondaire w-full text-sm"
-                >
-                  {refreshing ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                      Relance…
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="h-4 w-4 mr-2" />
-                      Relancer l'analyse
-                    </>
-                  )}
-                </button>
-                
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ── Video Section ── */}
-        {activeSection === 'video' && (
-          <section className="p-6">
-            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-xl font-bold">Lecture vidéo et comptage</h2>
-                <p className="mt-1 text-sm text-[#666666]">
-                  Compteurs issus des analyses YOLO enregistrées par Django.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void loadData()}
-                disabled={loading}
-                className="btn-secondaire self-start text-sm sm:self-auto"
+        <div className="grid grid-cols-1 gap-4 p-4 lg:gap-5 lg:p-6 lg:grid-cols-[250px_minmax(0,1fr)_300px]">
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold">Légende de la congestion</h2>
+            {[
+              { id: 'congestionne', label: 'TRÈS CONGESTIONNÉ', description: 'Débit élevé sur la zone.', seuil: `>${SEUILS_CONGESTION.moderee} véhicules/min`, couleur: 'var(--status-error)' },
+              { id: 'dense', label: 'CONGESTION MODÉRÉE', description: 'Circulation ralentie.', seuil: `${SEUILS_CONGESTION.fluide} à ${SEUILS_CONGESTION.moderee} véhicules/min`, couleur: 'var(--status-warning)' },
+              { id: 'fluide', label: 'FLUIDE', description: 'Pas de congestion détectée.', seuil: `<${SEUILS_CONGESTION.fluide} véhicules/min`, couleur: 'var(--status-success)' },
+            ].map((item) => (
+              <article
+                key={item.id}
+                className={`rounded-2xl border bg-[var(--surface)] p-4 ${niveauCongestion === item.id ? 'border-[var(--accent)]' : 'border-[var(--border)]'}`}
               >
-                <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-                Actualiser
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-              <div className="space-y-4">
-                <div className="carte-p overflow-hidden">
-                  <h3 className="border-b border-[#303030] px-4 py-3 text-sm font-semibold">video.mp4</h3>
-                  <video
-                    src="/api/medias/source/"
-                    controls
-                    autoPlay
-                    loop
-                    playsInline
-                    muted
-                    preload="metadata"
-                    className="aspect-video w-full bg-black object-contain"
-                    data-testid="video-source"
-                  />
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.couleur }} />
+                  <h3 className="text-xs font-semibold tracking-wide" style={{ color: item.couleur }}>{item.label}</h3>
                 </div>
-                <div className="carte-p overflow-hidden">
-                  <h3 className="border-b border-[#303030] px-4 py-3 text-sm font-semibold">output.mp4</h3>
-                  <video
-                    src="/api/medias/annotee/"
-                    controls
-                    autoPlay
-                    loop
-                    playsInline
-                    muted
-                    preload="metadata"
-                    className="aspect-video w-full bg-black object-contain"
-                    data-testid="video-annotee"
-                  />
-                </div>
-              </div>
-
-              <aside className="space-y-4">
-                <div className="carte-p p-4">
-                  <div className="mb-4 flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-semibold">Nombre total de véhicules</h3>
-                      <p className="mt-1 text-xs text-[#666666]">
-                        Analyses terminées sur {jours} jour{jours === '1' ? '' : 's'}
-                      </p>
-                    </div>
-                    {refreshing && <Loader2 className="h-5 w-5 animate-spin text-[#8B7CFF]" />}
-                  </div>
-                  {loading ? (
-                    <div className="flex items-center gap-2 py-3 text-sm text-[#A1A1AA]" role="status">
-                      <Loader2 className="h-4 w-4 animate-spin text-[#8B7CFF]" />
-                      Chargement des compteurs depuis Django…
-                    </div>
-                  ) : stats?.resultats_disponibles ? (
-                    <p className="text-4xl font-bold text-[#F5F5F5]">{stats.total_detectes}</p>
-                  ) : videos.some((video) => video.statut === 'en_cours') ? (
-                    <p className="text-sm text-[#F59E0B]">
-                      Analyse YOLO en cours. Les compteurs seront actualisés à la fin.
-                    </p>
-                  ) : (
-                    <p className="text-sm text-[#A1A1AA]">
-                      {stats?.message || "Aucune analyse terminée n'est disponible pour cette période."}
-                    </p>
-                  )}
-                </div>
-
-                <div className="carte-p p-4">
-                  <h3 className="mb-4 text-base font-semibold">Nombre par type de véhicule</h3>
-                  {loading ? (
-                    <div className="flex items-center gap-2 py-3 text-sm text-[#A1A1AA]" role="status">
-                      <Loader2 className="h-4 w-4 animate-spin text-[#8B7CFF]" />
-                      Chargement des types…
-                    </div>
-                  ) : stats?.resultats_disponibles ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      {stats.par_type_detectes.map((item) => (
-                        <div key={item.type} className="rounded-lg border border-[#303030] bg-[#1A1A1A] p-3">
-                          <p className="text-xs capitalize text-[#A1A1AA]">{item.type}</p>
-                          <p className="mt-1 text-2xl font-semibold">{item.nombre}</p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-[#666666]">
-                      {videos.some((video) => video.statut === 'en_cours')
-                        ? "Les résultats par type seront affichés après l'analyse."
-                        : "Aucun résultat de détection par type n'est disponible."}
-                    </p>
-                  )}
-                </div>
-
-                {videos.some((video) => video.statut === 'terminee') && (
-                  <div className="carte-p p-4">
-                    <h3 className="mb-3 text-sm font-semibold">Résultats par caméra et vidéo</h3>
-                    <div className="space-y-2">
-                      {videos.filter((video) => video.statut === 'terminee').map((video) => (
-                        <div key={video.id} className="rounded-lg border border-[#303030] bg-[#1A1A1A] p-3">
-                          <div className="flex justify-between gap-3 text-sm">
-                            <span>
-                              {video.camera_nom || `Caméra ${video.camera ?? ''}`} ·{' '}
-                              {typeof video.fichier === 'string' ? video.fichier : video.fichier.name}
-                            </span>
-                            <span className="font-semibold">{video.nb_vehicules_detectes ?? 0}</span>
-                          </div>
-                          {video.detections_par_type && (
-                            <p className="mt-1 text-xs text-[#888888]">
-                              {Object.entries(video.detections_par_type).map(([type, nombre]) => `${type}: ${nombre}`).join(' · ') || 'Aucune détection'}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </aside>
-            </div>
+                <p className="text-sm text-[var(--text-secondary)]">{item.description}</p>
+                <p className="mt-2 font-mono text-xs tabular-nums text-[var(--text-muted)]">{item.seuil}</p>
+              </article>
+            ))}
           </section>
-        )}
 
-
-        {/* ── Stats Section ── */}
-        {activeSection === 'stats' && (
-          <section className="p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-              <h2 className="text-xl font-bold">Statistiques</h2>
-              <select
-                value={jours}
-                onChange={(e) => handleJoursChange(e.target.value)}
-                className="champ w-40"
+          <section className="min-w-0 space-y-4">
+            <article className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+              <div className="border-b border-[var(--border)] px-4 py-3">
+                <h2 className="text-sm font-semibold">Carte du trafic</h2>
+              </div>
+              <MapContainer
+                center={CAMERA_POSITION}
+                zoom={14}
+                scrollWheelZoom
+                className="map-tiles-dark h-72 w-full sm:h-80"
               >
-                <option value="1">Dernier jour</option>
-                <option value="7">7 jours</option>
-                <option value="30">30 jours</option>
-                <option value="90">90 jours</option>
-              </select>
-            </div>
-
-            {!stats || (stats.video_source_presente === false) ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-[#303030] bg-[#151515] py-12">
-                <AlertTriangle className="h-10 w-10 text-[#666666] mb-3" />
-                <h3 className="text-lg font-semibold mb-2">Aucune donnée disponible</h3>
-                <p className="text-sm text-[#666666] max-w-md text-center">
-                  Veuillez ajouter la vidéo originale dans backend/DATA/video.mp4
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {/* Stat cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="carte-p p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#8B7CFF]/10 text-[#8B7CFF]">
-                        <TrendingUp className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-[#666666]">Total véhicules</p>
-                        <p className="text-2xl font-bold text-[#F5F5F5]">{stats.total ?? 0}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="carte-p p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#8B7CFF]/10 text-[#8B7CFF]">
-                        <Activity className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-[#666666]">Aujourd'hui</p>
-                        <p className="text-2xl font-bold text-[#F5F5F5]">{stats.aujourd_hui ?? 0}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="carte-p p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#8B7CFF]/10 text-[#F5F5F5]">
-                        <Gauge className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-[#666666]">Niveau trafic</p>
-                        <p className="text-2xl font-bold text-[#F5F5F5]">
-                          {trafficLevelLabel(getTrafficLevel(stats))}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="carte-p p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#8B7CFF]/10 text-[#22C55E]">
-                        <BarChart2 className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-[#666666]">Vidéo</p>
-                        <p className="text-sm font-bold text-[#22C55E]">
-                          {stats.video_source_presente ? 'Présente' : 'Absente'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-
-                {/* Charts */}
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                  {/* Bar chart — vehicles by type */}
-                  <div className="carte-p p-4">
-                    <h3 className="text-sm font-semibold mb-3">Véhicules par type</h3>
-                    <div className="h-64">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={stats.par_type as TypeCount[] || []}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#303030" />
-                          <XAxis dataKey="type" stroke="#666666" fontSize={12} />
-                          <YAxis stroke="#666666" fontSize={12} />
-                          <Tooltip
-                            contentStyle={{ backgroundColor: '#151515', border: '1px solid #303030', color: '#F5F5F5' }}
-                            cursor={{ fill: 'rgba(139, 124, 255, 0.1)' }}
-                          />
-                          <Bar dataKey="nombre" radius={[4, 4, 0, 0]} fill="#8B7CFF" />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  {/* Pie chart — vehicles by sens */}
-                  <div className="carte-p p-4">
-                    <h3 className="text-sm font-semibold mb-3">Répartition par sens</h3>
-                    <div className="h-64">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={stats.par_sens as SensCount[] || []}
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={50}
-                            outerRadius={80}
-                            dataKey="nombre"
-                            nameKey="sens"
-                          >
-                            {(stats.par_sens as SensCount[] || []).map((entry, i) => (
-                              <Cell
-                                key={`cell-${i}`}
-                                fill={entry.sens === 'aller' ? '#8B7CFF' : '#60A5FA'}
-                              />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{ backgroundColor: '#151515', border: '1px solid #303030', color: '#F5F5F5' }}
-                          />
-                          <Legend
-                            layout="horizontal"
-                            verticalAlign="bottom"
-                            height={36}
-                            formatter={(value) => (
-                              <span className="text-xs text-[#A1A1AA]">{value}</span>
-                            )}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Line chart — counts by day */}
-                <div className="carte-p p-4">
-                  <h3 className="text-sm font-semibold mb-3">Évolution sur la période</h3>
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={stats.par_jour as JourStat[] || []}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#303030" />
-                        <XAxis dataKey="date" stroke="#666666" fontSize={12} />
-                        <YAxis stroke="#666666" fontSize={12} />
-                        <Tooltip
-                          contentStyle={{ backgroundColor: '#151515', border: '1px solid #303030', color: '#F5F5F5' }}
-                          cursor={{ stroke: '#8B7CFF', strokeWidth: 1 }}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="total"
-                          stroke="#8B7CFF"
-                          strokeWidth={2}
-                          dot={{ r: 4 }}
-                          activeDot={{ r: 6 }}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* ── History Section ── */}
-        {activeSection === 'historique' && (
-          <section className="p-6">
-            <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <h2 className="text-xl font-bold">Historique des vidéos</h2>
-              <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#666666]" />
-                <input
-                  type="text"
-                  placeholder="Rechercher..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="champ pl-10 w-64"
+                <TileLayer
+                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
-              </div>
-            </div>
+                <Circle
+                  center={CAMERA_POSITION}
+                  radius={150}
+                  pathOptions={{ color: couleurCongestion, fillColor: couleurCongestion, fillOpacity: 0.18, weight: 2 }}
+                />
+                <CircleMarker
+                  center={CAMERA_POSITION}
+                  radius={8}
+                  pathOptions={{ color: '#FFFFFF', fillColor: couleurCongestion, fillOpacity: 1, weight: 2 }}
+                />
+              </MapContainer>
+            </article>
 
-            {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="h-6 w-6 animate-spin text-[#8B7CFF]" />
-              </div>
-            ) : videos.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-[#303030] bg-[#151515] py-12">
-                <VideoIcon className="h-10 w-10 text-[#666666] mb-3" />
-                <p className="text-sm text-[#666666]">Aucune vidéo disponible.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-[#303030]">
-                <table className="w-full border-collapse text-sm">
-                  <tbody>{videos
-                      .filter((video) => {
-                        const nomFichier = typeof video.fichier === 'string' ? video.fichier : video.fichier.name
-                        return !searchQuery || `${nomFichier} ${video.camera_nom || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
-                      })
-                      .map((video) => {
-                        const isExpanded = expandedId === String(video.id)
-                        return (
-                          <React.Fragment key={video.id}>
-                            <tr className="border-b border-[#303030] hover:bg-[#1A1A1A] transition-colors">
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-2">
-                                  <div className="flex h-8 w-12 items-center justify-center rounded bg-[#303030] text-xs text-[#666666]">
-                                    <Play className="h-3 w-3" />
-                                  </div>
-                                  <div>
-                                    <p className="font-medium text-[#F5F5F5]">
-                                      {(video as VideoItem & { nom?: string }).nom
-                                        || (typeof video.fichier === 'string' ? video.fichier : video.fichier?.name)
-                                        || `Vidéo #${video.id}`}
-                                    </p>
-                                    {video.camera_nom && (
-                                      <p className="text-xs text-[#666666]">{video.camera_nom}</p>
-                                    )}
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <span className="inline-flex items-center gap-2">
-                                  <span className={`h-2 w-2 rounded-full ${statutCouleur(video.statut)}`} />
-                                  <span className="text-[#A1A1AA]">{statutLabel(video.statut)}</span>
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-right text-[#A1A1AA]">
-                                {formatDuree((video as VideoItem & { duree_s?: number }).duree_s)}
-                              </td>
-                              <td className="px-4 py-3 text-right text-[#A1A1AA]">
-                                {formatTaille((video as VideoItem & { taille_octets?: number }).taille_octets)}
-                              </td>
-                              <td className="px-4 py-3 text-[#A1A1AA]">
-                                {video.cree_le
-                                  ? new Date(video.cree_le).toLocaleDateString('fr-FR')
-                                  : '—'}
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    type="button"
-                                    title="Détails"
-                                    onClick={() => setExpandedId(isExpanded ? null : String(video.id))}
-                                    className="rounded p-1.5 text-[#A1A1AA] hover:bg-[#303030] hover:text-[#F5F5F5]"
-                                  >
-                                    {isExpanded ? <X className="h-4 w-4" /> : <ExternalLink className="h-4 w-4" />}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Lire"
-                                    onClick={() => {
-                                      setActiveVideo(video)
-                                      setActiveSection('video')
-                                    }}
-                                    className="rounded p-1.5 text-[#A1A1AA] hover:bg-[#303030] hover:text-[#F5F5F5]"
-                                  >
-                                    <Play className="h-4 w-4" />
-                                  </button>
-                                  <a
-                                    href="/api/medias/source/"
-                                    download
-                                    title="Télécharger"
-                                    className="rounded p-1.5 text-[#A1A1AA] hover:bg-[#303030] hover:text-[#F5F5F5]"
-                                  >
-                                    <Download className="h-4 w-4" />
-                                  </a>
-                                </div>
-                              </td>
-                            </tr>
-                            {isExpanded && (
-                              <tr className="border-b border-[#303030] bg-[#151515]">
-                                <td colSpan={6} className="px-4 py-4">
-                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                                    <div>
-                                      <p className="text-xs text-[#666666] mb-1">Véhicules détectés</p>
-                                      <p className="font-medium">{video.nb_vehicules_detectes ?? 0}</p>
-                                    </div>
-                                    <div>
-                                      <p className="text-xs text-[#666666] mb-1">Traité le</p>
-                                      <p className="font-medium">
-                                        {video.traite_le
-                                          ? new Date(video.traite_le).toLocaleString('fr-FR')
-                                          : '—'}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="text-xs text-[#666666] mb-1">Statut</p>
-                                      <p className="font-medium flex items-center gap-1.5">
-                                        {['terminee', 'termine'].includes(video.statut) ? (
-                                          <CheckCircle className="h-4 w-4 text-[#22C55E]" />
-                                        ) : ['erreur', 'echec'].includes(video.statut) ? (
-                                          <AlertTriangle className="h-4 w-4 text-[#EF4444]" />
-                                        ) : (
-                                          <Clock className="h-4 w-4 text-[#F59E0B]" />
-                                        )}
-                                        {statutLabel(video.statut)}
-                                      </p>
-                                    </div>
-                                  </div>
-                                  {video.message_erreur && (
-                                    <p className="mt-3 text-sm text-[#EF4444]">{video.message_erreur}</p>
-                                  )}
-                                  {video.detections_par_type && Object.keys(video.detections_par_type).length > 0 && (
-                                    <div className="mt-3 flex flex-wrap gap-2">
-                                      {Object.entries(video.detections_par_type).map(([type, count]) => (
-                                        <span
-                                          key={type}
-                                          className="rounded-full border border-[#303030] px-2 py-0.5 text-xs text-[#A1A1AA]"
-                                        >
-                                          {type}: {count}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
-                        )
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        )}
-        {/* ── Quartier Section ── */}
-        {activeSection === 'quartier' && (
-          <section className="p-6">
-            <h2 className="text-xl font-bold text-[#F5F5F5] mb-4">Quartiers les plus congestionnés</h2>
-            <div className="bg-[#151515] rounded-lg p-4">
-              {/* Statement about data limitations */}
-              <p className="text-[#666666] text-sm">
-                Les données de congestion par quartier d'Antananarivo ne sont pas disponibles
-                via les sources actuellement accessibles. Les données de trafic disponibles
-                comprennent le comptage de véhicules, les statistiques par type et direction,
-                ainsi que les détections par caméra, mais l'information géographique par quartier
-                (noms de quartiers, coordonnées GPS, zones d'Antananarivo) n'est pas fournie
-                par les capteurs ou l'API TAG-IP observée.
-              </p>
-
-              {/* Available data section */}
-              <div className="mt-4 space-y-4">
-                {/* Cameras available */}
-                <div>
-                  <h3 className="text-sm font-bold text-[#F5F5F5] mb-2">Caméras disponibles ({cameras.length})</h3>
-                  {cameras.length === 0 ? (
-                    <p className="text-[#555555] text-xs">Aucune caméra configurée</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {cameras.map((camera) => (
-                        <div key={camera.id} className="bg-[#2a2a2a] rounded px-3 py-2 text-xs">
-                          <div className="font-medium">{camera.nom}</div>
-                          <div className="text-[#888888] small">
-                            Ligne comptage: ({(camera.ligne_x1 ?? 0).toFixed(2)}, {(camera.ligne_y1 ?? 0).toFixed(2                            )}
-                            → ({(camera.ligne_x2 ?? 0).toFixed(2)}, {(camera.ligne_y2 ?? 0).toFixed(2)})
-                          </div>
-                          <div className="text-[#888888] small mt-1">
-                            Sens: {camera.sens_1}, {camera.sens_2}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Statistics overview */}
-                {stats && (
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F5F5F5] mb-2">Statistiques générales</h3>
-                    <div className="grid grid-cols-2 gap-2 text-[#666666] text-xs">
-                      <div>Total passages: {stats.total}</div>
-                      <div>Aujourd'hui: {stats.aujourd_hui}</div>
-                      <div>Par type: {stats.par_type.map((t) => `${t.type}: ${t.nombre}`).join(', ')}</div>
-                      <div>Par sens: {stats.par_sens?.map((s) => `${s.sens}: ${s.nombre}`).join(', ')}</div>
-                    </div>
-                  </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <article className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+                <h2 className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold">Vidéo originale</h2>
+                {videoSourceIntrouvable ? (
+                  <p className="flex aspect-video items-center justify-center px-4 text-sm text-[var(--text-muted)]">Fichier introuvable dans Data</p>
+                ) : (
+                  <video
+                    ref={videoSourceRef}
+                    src={`${api.defaults.baseURL}/media/video.mp4/`}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onError={() => setVideoSourceIntrouvable(true)}
+                    onLoadedMetadata={() => {
+                      const source = videoSourceRef.current
+                      const video = videoAnalyseeRef.current
+                      if (!source || !video) return
+                      source.currentTime = video.currentTime
+                      source.playbackRate = video.playbackRate
+                      if (!video.paused && source.paused) {
+                        source.play().catch((error) => console.error('Impossible de synchroniser la vidéo originale.', error))
+                      }
+                    }}
+                    className="aspect-video w-full bg-black object-contain"
+                  />
                 )}
-
-                {/* Videos section - display two videos vertically */}
-                <div className="mt-4 space-y-4">
+              </article>
+              <article className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+                <h2 className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold">Vidéo analysée (YOLO)</h2>
+                {videoAnalyseeIntrouvable ? (
+                  <p className="flex aspect-video items-center justify-center px-4 text-sm text-[var(--text-muted)]">Fichier introuvable dans Data</p>
+                ) : (
                   <video
-                    src="/api/medias/source/"
-                    className="w-full max-w-md rounded-lg"
+                    ref={videoAnalyseeRef}
+                    src={`${api.defaults.baseURL}/media/output.mp4/`}
                     controls
-                    autoPlay
+                    playsInline
+                    preload="metadata"
+                    onError={() => setVideoAnalyseeIntrouvable(true)}
+                    onLoadedMetadata={(event) => setTempsLecture(event.currentTarget.currentTime)}
+                    onTimeUpdate={(event) => {
+                      const temps = event.currentTarget.currentTime
+                      setTempsLecture(temps)
+                      const source = videoSourceRef.current
+                      if (source && Math.abs(source.currentTime - temps) > 0.3) source.currentTime = temps
+                    }}
+                    onSeeking={(event) => {
+                      const temps = event.currentTarget.currentTime
+                      setTempsLecture(temps)
+                      if (videoSourceRef.current) videoSourceRef.current.currentTime = temps
+                    }}
+                    onSeeked={(event) => {
+                      const temps = event.currentTarget.currentTime
+                      setTempsLecture(temps)
+                      if (videoSourceRef.current) videoSourceRef.current.currentTime = temps
+                    }}
+                    onPlay={() => {
+                      const source = videoSourceRef.current
+                      const video = videoAnalyseeRef.current
+                      if (!source || !video) return
+                      source.currentTime = video.currentTime
+                      source.playbackRate = video.playbackRate
+                      if (source.paused) source.play().catch((error) => console.error('Impossible de synchroniser la vidéo originale.', error))
+                    }}
+                    onPause={() => {
+                      const source = videoSourceRef.current
+                      if (source && !source.paused) source.pause()
+                    }}
+                    onRateChange={(event) => {
+                      if (videoSourceRef.current) videoSourceRef.current.playbackRate = event.currentTarget.playbackRate
+                    }}
+                    className="aspect-video w-full bg-black object-contain"
                   />
-                  <video
-                    src="/api/medias/annotee/"
-                    className="w-full max-w-md rounded-lg"
-                    controls
-                  />
-                  <div className="grid grid-cols-3 gap-2 text-[#666666] text-xs">
-                    <div>Total: {stats?.resultats_disponibles ? stats.total_detectes : '—'}</div>
-                    <div>Aujourd'hui: {stats?.resultats_disponibles ? stats.aujourd_hui_detectes : '—'}</div>
-                    <div>Par type: {stats?.resultats_disponibles ? stats.par_type_detectes.map((t) => `${t.type}: ${t.nombre}`).join(', ') : '—'}</div>
-                  </div>
-                </div>
-
-                {/* Vehicle detections per camera */}
-                <div>
-                  <h3 className="text-sm font-bold text-[#F5F5F5] mb-2">
-                    Detections par caméra ({videos.length} vidéos)
-                  </h3>
-                  {videos.length === 0 ? (
-                    <p className="text-[#555555] text-xs">Aucune vidéo analysée</p>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      {videos.filter((video) => video.statut === 'terminee').map((video) => (
-                        <div key={video.id} className="bg-[#2a2a2a] rounded px-2 py-1">
-                          {video.camera_nom}: {video.nb_vehicules_detectes || 0} vh
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+                )}
+              </article>
             </div>
-          </section>
-        )}
-        {/* ── Quartier Section ── */}
-      </div>
-    </div>
 
+            <article className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: couleurCongestion }} />
+                <p className="text-sm font-medium">{niveauCongestion === 'congestionne' ? 'Très congestionné' : niveauCongestion === 'dense' ? 'Congestion modérée' : 'Fluide'}</p>
+              </div>
+              <p className="font-mono text-sm tabular-nums text-[var(--text-secondary)]">{debitVehiculesMinute} véhicules/min</p>
+            </article>
+          </section>
+
+          <section className="space-y-4">
+            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h2 className="mb-4 text-sm font-semibold">Véhicules par type</h2>
+              <div className="space-y-3">
+                {compteursParType.map((item) => (
+                  <div key={item.type} className="flex items-center justify-between border-b border-[var(--border)] pb-2 last:border-0 last:pb-0">
+                    <span className="text-sm capitalize text-[var(--text-secondary)]">{item.type}</span>
+                    <span className="font-mono text-sm tabular-nums">{item.nombre}</span>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h2 className="text-sm font-semibold">Total des véhicules</h2>
+              <p className="mt-3 font-mono text-4xl font-semibold tabular-nums">{passagesCourants.length}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">sur {videoAnalysee?.nb_vehicules_detectes ?? 0} au total</p>
+            </article>
+
+            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h2 className="mb-3 text-sm font-semibold">Répartition par type</h2>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={compteursParType}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <XAxis dataKey="type" stroke="var(--text-muted)" fontSize={11} />
+                    <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
+                    <Tooltip contentStyle={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', color: 'var(--text-primary)' }} />
+                    <Bar dataKey="nombre" fill="var(--accent)" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </article>
+          </section>
+        </div>
+      </main>
+    </div>
   )
 }

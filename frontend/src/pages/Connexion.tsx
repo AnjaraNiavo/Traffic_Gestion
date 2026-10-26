@@ -47,34 +47,31 @@ export default function Connexion() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#101010] px-4 py-12">
-      <div
-        className="pointer-events-none absolute -top-40 right-0 h-[28rem] w-[28rem] opacity-20 rounded-full bg-[#8B7CFF]/10 blur-3xl"
-        aria-hidden="true"
-      />
-      <div className="relative z-10 carte-p w-full max-w-md p-8 sm:p-10">
+    <div className="auth-map-bg flex min-h-screen items-center justify-center bg-[var(--app-bg)] px-4 py-8">
+      <div className="carte-p w-full max-w-sm p-6">
         <div className="flex flex-col items-center justify-center mb-8">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#8B7CFF]/10 text-[#8B7CFF] mb-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
             <Compass className="h-6 w-6" />
+            Traffic_Gestion
           </div>
           <h1 className="mb-2 text-2xl font-bold tracking-tight">Bon retour</h1>
-          <p className="text-sm text-[#A1A1AA]">Connectez-vous à votre compte.</p>
+          <p className="text-sm text-[var(--text-secondary)]">Connectez-vous à votre compte.</p>
         </div>
 
         {error && (
-          <div className="mb-6 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#EF4444]/90 flex items-start gap-3">
+          <div className="mb-6 rounded-md border border-[var(--status-error)]/30 bg-[var(--status-error)]/10 px-4 py-3 text-sm text-[var(--status-error)]/90 flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="etiquette">
               Adresse e-mail
             </label>
             <div className="relative">
-              <Mail className="absolute left-3 top-3 h-4 w-4 text-[#666666]" />
+              <Mail className="absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]" />
               <input
                 id="email"
                 type="email"
@@ -93,7 +90,7 @@ export default function Connexion() {
               Mot de passe
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-3 h-4 w-4 text-[#666666]" />
+              <Lock className="absolute left-3 top-3 h-4 w-4 text-[var(--text-muted)]" />
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
@@ -106,7 +103,7 @@ export default function Connexion() {
               />
               <button
                 type="button"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#666666] transition-colors hover:text-[#F5F5F5]"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
                 title="Afficher/Masquer le mot de passe"
                 onClick={() => setShowPassword(!showPassword)}
               >
@@ -120,13 +117,13 @@ export default function Connexion() {
               <input
                 id="remember"
                 type="checkbox"
-                className="rounded border-[#303030] bg-[#101010] text-[#8B7CFF] focus:ring-[#8B7CFF] focus:ring-offset-[#101010]"
+                className="rounded border-[var(--border)] bg-[var(--app-bg)] text-[var(--accent)] focus:ring-[var(--accent)] focus:ring-offset-[var(--app-bg)]"
               />
-              <label htmlFor="remember" className="text-sm text-[#A1A1AA]">
+              <label htmlFor="remember" className="text-sm text-[var(--text-secondary)]">
                 Se souvenir de moi
               </label>
             </div>
-            <a href="#" className="text-sm text-[#8B7CFF] hover:text-[#7C6AEE] transition-colors">
+            <a href="#" className="text-sm text-[var(--accent)] hover:text-[var(--accent)] transition-colors">
               Mot de passe oublié ?
             </a>
           </div>
@@ -147,9 +144,9 @@ export default function Connexion() {
           </button>
         </form>
 
-        <p className="mt-8 text-center text-sm text-[#A1A1AA]">
+        <p className="mt-8 text-center text-sm text-[var(--text-secondary)]">
           Pas encore de compte ?{' '}
-          <Link to="/inscription" className="text-[#F5F5F5] hover:text-[#8B7CFF] transition-colors font-medium">
+          <Link to="/inscription" className="text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors font-medium">
             Créez-en un
           </Link>
         </p>
@@ -157,4 +154,3 @@ export default function Connexion() {
     </div>
   )
 }
-

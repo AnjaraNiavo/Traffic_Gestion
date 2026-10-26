@@ -13,6 +13,8 @@ from .views import (
     statistiques_globales,
     sante,
     relancer_analyse,
+    passages_video,
+    media_video,
 )
 
 router = DefaultRouter()
@@ -21,6 +23,8 @@ router.register("videos", VideoViewSet, basename="videos")
 router.register("passages", PassageViewSet, basename="passages")
 
 urlpatterns = [
+    path("videos/<int:video_id>/passages/", passages_video, name="passages_video"),
+    path("media/<str:nom>/", media_video, name="media_video"),
     path("", include(router.urls)),
     path("sante/", sante, name="sante"),
     path("analyse-relance/", relancer_analyse, name="analyse_relance"),
