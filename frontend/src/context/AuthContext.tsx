@@ -120,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     clearSession()
-    window.location.href = '/connexion'
+    window.location.href = '/'
   }, [clearSession])
 
   const refreshAccessToken = async () => {

@@ -124,6 +124,22 @@ class VisualisationsTraficTests(APITestCase):
         self.assertEqual(len(compteur.points_courants), 1)
         self.assertEqual(compteur.resume_detections()["nombre"], 1)
 
+    def test_vehicle_type_uses_majority_class_across_track(self):
+        compteur = CompteurVehicules(
+            ((0.0, 0.6), (1.0, 0.6)),
+            160,
+            100,
+            {5: "bus", 7: "camion"},
+            "aller",
+            "retour",
+        )
+        compteur.mettre_a_jour(_ResultatSuivi(20, y=20, classe=5), 0)
+        compteur.mettre_a_jour(_ResultatSuivi(20, y=40, classe=7), 1)
+        compteur.mettre_a_jour(_ResultatSuivi(20, y=80, classe=5), 2)
+
+        self.assertEqual(compteur.type_par_id[1], "bus")
+        self.assertEqual(compteur.passages[0]["type"], "bus")
+
     def test_vehicle_box_color_matches_dashboard_vehicle_type_color(self):
         from unittest.mock import patch
 
@@ -141,6 +157,44 @@ class VisualisationsTraficTests(APITestCase):
             compteur.dessiner(None)
 
         self.assertEqual(rectangle.call_args.args[3], (153, 211, 52))
+
+    def test_bus_box_uses_red_dashboard_color(self):
+        from unittest.mock import patch
+
+        compteur = CompteurVehicules(
+            ((0.0, 0.6), (1.0, 0.6)),
+            160,
+            100,
+            {5: "bus"},
+            "aller",
+            "retour",
+        )
+        compteur.mettre_a_jour(_ResultatSuivi(20, classe=5), 0)
+
+        with patch("trafic.compteur.cv2.rectangle") as rectangle:
+            compteur.dessiner(None)
+
+        self.assertEqual(rectangle.call_args.args[3], (68, 68, 239))
+
+    def test_vehicle_box_displays_vehicle_type_label(self):
+        from unittest.mock import patch
+
+        compteur = CompteurVehicules(
+            ((0.0, 0.6), (1.0, 0.6)),
+            160,
+            100,
+            {5: "bus"},
+            "aller",
+            "retour",
+        )
+        compteur.mettre_a_jour(_ResultatSuivi(20, classe=5), 0)
+
+        with patch("trafic.compteur.cv2.putText") as put_text:
+            compteur.dessiner(None)
+
+        self.assertEqual(put_text.call_count, 2)
+        self.assertEqual(put_text.call_args_list[0].args[1], "Bus")
+        self.assertEqual(put_text.call_args_list[1].args[1], "Bus")
 
     def test_calibrated_samples_measure_speed_density_and_slowdown(self):
         compteur = CompteurVehicules(

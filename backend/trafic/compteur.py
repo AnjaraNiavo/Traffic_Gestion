@@ -5,7 +5,7 @@ import cv2
 COULEURS_VEHICULES_BGR = {
     "voiture": (248, 189, 56),
     "moto": (153, 211, 52),
-    "bus": (36, 191, 251),
+    "bus": (68, 68, 239),
     "camion": (250, 139, 167),
 }
 
@@ -45,6 +45,7 @@ class CompteurVehicules:
 
         self.ids_vus = set()
         self.type_par_id = {}
+        self.votes_classes_par_id = {}
         self.points_courants = []
         self.positions_courantes = {}
         self.boites_courantes = {}
@@ -75,7 +76,10 @@ class CompteurVehicules:
             positions_courantes[id_v] = (cx, y2)
             boites_courantes[id_v] = (x1, y1, x2, y2)
             self.ids_vus.add(id_v)
-            type_vehicule = self.noms_classes.get(classe, "autre")
+            votes_classes = self.votes_classes_par_id.setdefault(id_v, Counter())
+            votes_classes[classe] += 1
+            classe_stable = votes_classes.most_common(1)[0][0]
+            type_vehicule = self.noms_classes.get(classe_stable, "autre")
             self.type_par_id[id_v] = type_vehicule
 
             ancienne_position = self.positions_precedentes.get(id_v)
@@ -105,7 +109,6 @@ class CompteurVehicules:
 
             self.deja_comptes.add(id_v)
             sens = self.sens_1 if ancien < 0 else self.sens_2
-            type_vehicule = self.noms_classes.get(classe, "autre")
             self.totaux[sens][type_vehicule] += 1
             self.passages.append({
                 "temps_s": round(temps_s, 2),
@@ -174,12 +177,35 @@ class CompteurVehicules:
                 self.type_par_id.get(id_v),
                 (0, 165, 255),
             )
+            type_vehicule = self.type_par_id.get(id_v, "vehicule")
+            label = type_vehicule.capitalize()
             cv2.rectangle(
                 image,
                 (int(x1), int(y1)),
                 (int(x2), int(y2)),
                 couleur,
                 2,
+            )
+            position_label = (int(x1), max(int(y1) - 6, 15))
+            cv2.putText(
+                image,
+                label,
+                position_label,
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                (0, 0, 0),
+                3,
+                cv2.LINE_AA,
+            )
+            cv2.putText(
+                image,
+                label,
+                position_label,
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                couleur,
+                1,
+                cv2.LINE_AA,
             )
         return image
 
