@@ -1,6 +1,5 @@
 from collections import Counter
 import math
-import cv2
 
 COULEURS_VEHICULES_BGR = {
     "voiture": (248, 189, 56),
@@ -171,6 +170,8 @@ class CompteurVehicules:
 
     def dessiner(self, image):
         """Dessine la ligne de comptage et les boîtes de détection colorées par type."""
+        import cv2
+
         cv2.line(image, self.a, self.b, (0, 255, 255), 3)
         for id_v, (x1, y1, x2, y2) in self.boites_courantes.items():
             couleur = COULEURS_VEHICULES_BGR.get(
