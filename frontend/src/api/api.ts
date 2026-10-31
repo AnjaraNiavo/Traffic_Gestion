@@ -115,7 +115,7 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const currentBase = getApiUrl()
   config.baseURL = currentBase
 
-  const token = localStorage.getItem(ACCESS_TOKEN_KEY)
+  const token = sessionStorage.getItem(ACCESS_TOKEN_KEY)
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -154,7 +154,7 @@ api.interceptors.response.use(
       originalRequest._retry = true
       isRefreshing = true
 
-      const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
+      const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_KEY)
       if (!refreshToken) {
         isRefreshing = false
         return Promise.reject(error)
@@ -165,7 +165,7 @@ api.interceptors.response.use(
           refresh: refreshToken,
         })
         const { access } = res.data
-        localStorage.setItem(ACCESS_TOKEN_KEY, access)
+        sessionStorage.setItem(ACCESS_TOKEN_KEY, access)
         notifyToken(access)
         processQueue(null, access)
         if (originalRequest.headers) {
@@ -174,8 +174,8 @@ api.interceptors.response.use(
         return api(originalRequest)
       } catch (err) {
         processQueue(err, null)
-        localStorage.removeItem(ACCESS_TOKEN_KEY)
-        localStorage.removeItem(REFRESH_TOKEN_KEY)
+        sessionStorage.removeItem(ACCESS_TOKEN_KEY)
+        sessionStorage.removeItem(REFRESH_TOKEN_KEY)
         notifyToken(null)
         window.location.href = '/connexion'
         return Promise.reject(err)
@@ -358,7 +358,7 @@ function handleLocalDatabase(config: any) {
   // 3. Utilisateur connecté /auth/moi/
   if (url.includes('/auth/moi/') && (method === 'get' || method === 'patch')) {
     const users = getStoredUsers()
-    const token = localStorage.getItem(ACCESS_TOKEN_KEY) || config.headers?.Authorization || ''
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) || config.headers?.Authorization || ''
     let user = users[0]
 
     const match = token.match(/access-token-(\d+)/)

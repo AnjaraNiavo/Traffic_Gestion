@@ -5,6 +5,6 @@ import { useAuth } from '../context/AuthContext'
 export default function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { loading, isAuthenticated } = useAuth()
   if (loading) return null
-  if (!isAuthenticated) return <Navigate to="/connexion" replace />
+  if (!isAuthenticated) return <Navigate to="/" replace />
   return <>{children}</>
 }

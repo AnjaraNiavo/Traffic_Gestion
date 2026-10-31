@@ -9,7 +9,7 @@ import TableauDeBord from './pages/TableauDeBord'
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { loading, isAuthenticated } = useAuth()
   if (loading) return null
-  if (!isAuthenticated) return <Navigate to="/connexion" replace />
+  if (!isAuthenticated) return <Navigate to="/" replace />
   return <>{children}</>
 }
 

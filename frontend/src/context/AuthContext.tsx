@@ -17,8 +17,8 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('access_token'))
-  const [refreshToken, setRefreshToken] = useState<string | null>(() => localStorage.getItem('refresh_token'))
+  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('access_token'))
+  const [refreshToken, setRefreshToken] = useState<string | null>(() => sessionStorage.getItem('refresh_token'))
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const userLoadedFor = useRef<string | null>(null)
@@ -28,6 +28,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setRefreshToken(null)
     setUser(null)
     userLoadedFor.current = null
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('refresh_token')
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
   }, [])
@@ -41,6 +43,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Sync with token changes from API
   useEffect(() => {
+    localStorage.removeItem('access_token')
+    localStorage.removeItem('refresh_token')
     setTokenListener((access) => {
       if (!access) {
         clearSession()
@@ -86,8 +90,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await api.post('/auth/connexion/', { username, password })
     const { access, refresh } = res.data
 
-    localStorage.setItem('access_token', access)
-    localStorage.setItem('refresh_token', refresh)
+    sessionStorage.setItem('access_token', access)
+    sessionStorage.setItem('refresh_token', refresh)
     userLoadedFor.current = access
     setToken(access)
     setRefreshToken(refresh)
@@ -103,8 +107,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const setAuth = (access: string, refresh: string, userData: User) => {
-    localStorage.setItem('access_token', access)
-    localStorage.setItem('refresh_token', refresh)
+    sessionStorage.setItem('access_token', access)
+    sessionStorage.setItem('refresh_token', refresh)
     userLoadedFor.current = access
     setToken(access)
     setRefreshToken(refresh)
@@ -128,7 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api.post('/auth/rafraichir/', { refresh: refreshToken })
       const access = res.data.access
-      localStorage.setItem('access_token', access)
+      sessionStorage.setItem('access_token', access)
       userLoadedFor.current = access
       setToken(access)
       return true

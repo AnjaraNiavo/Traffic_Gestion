@@ -4,6 +4,10 @@ Application web de détection et de comptage de véhicules à partir d'une vidé
 
 ## Fonctionnalités
 
+- Page d’accueil publique présentant Traffic Gestion et ses principales fonctionnalités.
+- Inscription et connexion des utilisateurs, avec accès protégé au tableau de bord.
+- Déconnexion qui efface la session et redirige vers la page d’accueil.
+- Tableau de bord avec carte du trafic, état de connexion au service Django et modification du profil.
 - Détection et suivi des voitures, motos, bus et camions.
 - Vidéo source et vidéo annotée (`output.mp4`) présentées dans deux lecteurs synchronisés.
 - Boîtes de détection colorées selon le type du véhicule.
@@ -19,6 +23,10 @@ Application web de détection et de comptage de véhicules à partir d'une vidé
   - orange — Dense : de 600 à moins de 900 véh./km ;
   - rouge — Très dense : 900 véh./km ou plus.
 - Authentification et administration Django.
+
+## Parcours de l’application
+
+Les visiteurs accèdent à la page d’accueil, où ils peuvent consulter les fonctionnalités du projet et choisir de créer un compte ou de se connecter. Une fois authentifiés, ils accèdent au tableau de bord pour consulter la carte du trafic, les vidéos analysées, les comptages et les mesures disponibles. La déconnexion termine la session et ramène à la page d’accueil.
 
 ## Prérequis
 
