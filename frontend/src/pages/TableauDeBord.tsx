@@ -519,7 +519,7 @@ export default function TableauDeBord() {
                   ) : (
                     <video
                       ref={videoSourceRef}
-                      src={`${api.defaults.baseURL}/media/video.mp4/`}
+                      src={import.meta.env.VITE_VIDEO_ORIGINALE_URL || `${api.defaults.baseURL}/media/video.mp4/`}
                       muted
                       playsInline
                       preload="metadata"
@@ -548,7 +548,7 @@ export default function TableauDeBord() {
                   ) : (
                     <video
                       ref={videoAnalyseeRef}
-                      src={`${api.defaults.baseURL}/media/output.mp4/`}
+                      src={import.meta.env.VITE_VIDEO_YOLO_URL || `${api.defaults.baseURL}/media/output.mp4/`}
                       aria-label="Vidéo analysée output.mp4"
                       autoPlay
                       muted
