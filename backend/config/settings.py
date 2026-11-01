@@ -8,11 +8,16 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-@d+wtyzcrb+j4*
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 
 ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
-    if host.strip()
+    'traffic-gestion.onrender.com',
+    'localhost',
+    '127.0.0.1',
 ]
-CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o]
+
+CSRF_TRUSTED_ORIGINS = [
+    'https://traffic-gestion.onrender.com',
+    'https://traffic-gestion.vercel.app',
+]
+
 
 INSTALLED_APPS = [
     'django.contrib.admin',
