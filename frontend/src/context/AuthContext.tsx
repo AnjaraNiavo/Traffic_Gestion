@@ -16,9 +16,23 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null)
 
+function getStoredToken(key: string): string | null {
+  if (typeof window === 'undefined') return null
+
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  if (navigation?.type !== 'reload') {
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('refresh_token')
+    localStorage.removeItem('access_token')
+    localStorage.removeItem('refresh_token')
+  }
+
+  return sessionStorage.getItem(key)
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('access_token'))
-  const [refreshToken, setRefreshToken] = useState<string | null>(() => sessionStorage.getItem('refresh_token'))
+  const [token, setToken] = useState<string | null>(() => getStoredToken('access_token'))
+  const [refreshToken, setRefreshToken] = useState<string | null>(() => getStoredToken('refresh_token'))
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const userLoadedFor = useRef<string | null>(null)
@@ -54,6 +68,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     })
     return () => setTokenListener(null)
+  }, [clearSession])
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+
+      clearSession()
+      if (window.location.pathname !== '/') window.location.replace('/')
+    }
+
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
   }, [clearSession])
 
   // Restore user session on initial mount
