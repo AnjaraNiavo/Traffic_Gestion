@@ -62,8 +62,8 @@ export default function DjangoConnectionModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-sm">
-      <div className="carte relative w-full max-w-lg p-6 sm:p-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 px-4 py-4 backdrop-blur-sm">
+      <div className="carte relative my-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto p-5 sm:p-8">
         <button
           onClick={onClose}
           className="absolute right-4 top-4 text-gray-400 transition hover:text-white"

@@ -5,6 +5,7 @@ Application web de détection et de comptage de véhicules à partir d'une vidé
 ## Fonctionnalités
 
 - Page d’accueil publique présentant Traffic Gestion et ses principales fonctionnalités.
+- Interface responsive adaptée aux écrans mobiles, tablettes et ordinateurs.
 - Inscription et connexion des utilisateurs, avec accès protégé au tableau de bord.
 - Déconnexion qui efface la session et redirige vers la page d’accueil. Une nouvelle arrivée sur le site ferme aussi la session précédente ; un simple rechargement conserve la connexion.
 - Tableau de bord avec carte du trafic, état de connexion au service Django et modification du profil.

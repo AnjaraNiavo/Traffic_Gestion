@@ -81,7 +81,7 @@ export default function Inscription() {
 
   return (
     <div className="auth-map-bg flex min-h-screen items-center justify-center bg-[var(--app-bg)] px-4 py-8">
-      <div className="carte-p w-full max-w-lg p-8 sm:p-10">
+      <div className="carte-p w-full max-w-lg p-5 sm:p-8 lg:p-10">
         <div className="flex flex-col items-center justify-center mb-8">
           <div className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--text-primary)]">
             <Compass className="h-7 w-7" />

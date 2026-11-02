@@ -475,7 +475,7 @@ export default function TableauDeBord() {
         <div className="grid grid-cols-1 gap-4 p-4 lg:gap-5 lg:p-6 lg:grid-cols-[minmax(0,1fr)_300px]">
           <section className="min-w-0 space-y-4">
             <article className="overflow-hidden rounded-none border border-[var(--border)] bg-[var(--surface)]">
-              <div className="relative h-[24rem] w-full bg-[var(--surface-raised)] sm:h-[28rem]">
+              <div className="relative h-[18rem] w-full bg-[var(--surface-raised)] sm:h-[24rem] lg:h-[28rem]">
                 {mapLoadError ? (
                   <div role="alert" aria-label="La carte TAG-IP n’a pas pu être chargée" className="flex h-full items-center justify-center gap-3 px-6">
                     <a
@@ -587,25 +587,25 @@ export default function TableauDeBord() {
               <h2 className="mb-2 text-sm font-semibold">Analyse de congestion</h2>
               
               {graphiqueEmbouteillageErreur ? (
-                <p role="alert" className="flex aspect-[6/2.8] items-center justify-center text-center text-xs text-[var(--status-error)]">
+                <p role="alert" className="flex aspect-[4/3] items-center justify-center text-center text-xs text-[var(--status-error)] sm:aspect-[6/2.8]">
                   {graphiqueEmbouteillageErreur}
                 </p>
               ) : videoRecente?.statut === 'en_cours' ? (
-                <div className="flex aspect-[6/2.8] items-center justify-center px-4 text-center text-xs text-[var(--text-secondary)]">
+                <div className="flex aspect-[4/3] items-center justify-center px-4 text-center text-xs text-[var(--text-secondary)] sm:aspect-[6/2.8]">
                   L’analyse de la vidéo est en cours. Les mesures s’afficheront dès qu’elles seront disponibles.
                 </div>
               ) : videoRecente?.statut === 'erreur' ? (
-                <p role="alert" className="flex aspect-[6/2.8] items-center justify-center px-4 text-center text-xs text-[var(--status-error)]">
+                <p role="alert" className="flex aspect-[4/3] items-center justify-center px-4 text-center text-xs text-[var(--status-error)] sm:aspect-[6/2.8]">
                   {videoRecente.message_erreur || "L’analyse de la vidéo a échoué. Relancez l’analyse pour afficher la congestion."}
                 </p>
               ) : !videoAnalysee ? (
-                <div className="flex aspect-[6/2.8] items-center justify-center px-4 text-center text-xs text-[var(--text-muted)]">
+                <div className="flex aspect-[4/3] items-center justify-center px-4 text-center text-xs text-[var(--text-muted)] sm:aspect-[6/2.8]">
                   {videoRecente
                     ? "Aucune analyse terminée. Lancez l’analyse de la vidéo pour afficher la densité du trafic."
                     : "Aucune vidéo analysée n’est disponible pour afficher la congestion."}
                 </div>
               ) : !analyseCongestion ? (
-                <div aria-label="Chargement de l’analyse du trafic" className="flex aspect-[6/2.8] items-center justify-center text-xs text-[var(--text-muted)]">
+                <div aria-label="Chargement de l’analyse du trafic" className="flex aspect-[4/3] items-center justify-center text-xs text-[var(--text-muted)] sm:aspect-[6/2.8]">
                   Chargement de l’analyse…
                 </div>
               ) : (
